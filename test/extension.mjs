@@ -38,10 +38,10 @@ async function locked(page) {
 }
 
 async function synced(page) {
-  await page.waitForFunction(() => /^Up to block/.test(document.getElementById("status").textContent), null, {
+  await page.waitForFunction(() => /^Block \d/.test(document.getElementById("status").textContent), null, {
     timeout: 120_000,
   });
-  return page.textContent("#status");
+  return page.textContent("#trust");
 }
 
 try {
@@ -56,7 +56,7 @@ try {
   done("a new wallet shows its phrase and birthday once");
 
   const start = Date.now();
-  assert.match(await synced(page), /2 of 2 servers agreed/);
+  assert.match(await synced(page), /^2 servers agree$/);
   assert.equal(await page.textContent("#spendable"), "0 XSL");
   await page.click("#to-receive");
   const address = await page.textContent("#address");
@@ -164,7 +164,7 @@ try {
   await page.click("#to-rescan");
   await page.click("#rescan");
   await page.waitForSelector(shown("home"));
-  assert.match(await synced(page), /2 of 2 servers agreed/);
+  assert.match(await synced(page), /^2 servers agree$/);
   done("it checks all blocks again");
 
   await page.click("#to-settings");

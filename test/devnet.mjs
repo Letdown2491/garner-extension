@@ -60,7 +60,7 @@ async function garner(name) {
 
 async function synced(page) {
   await page.click("#sync");
-  await page.waitForFunction(() => /^Up to block/.test(document.getElementById("status").textContent), null, { timeout: 120_000 });
+  await page.waitForFunction(() => /^Block \d/.test(document.getElementById("status").textContent), null, { timeout: 120_000 });
 }
 
 /** Sync until `test` holds for the home screen's text. */

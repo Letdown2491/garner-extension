@@ -171,20 +171,29 @@ function renderHome() {
   if (b.immature) other.push(`${masked(b.immature)} still maturing`);
   $("other").textContent = other.join(", ");
 
+  // Where the wallet is on the left, and how far to trust it on the right, as on Android.
   let status;
   if (state.syncing) {
     const p = state.progress;
     const steps = { headers: "Checking headers", keys: "Making keys", blocks: "Searching blocks" };
-    status = steps[p?.kind] ? `${steps[p.kind]}: ${p.done} of ${p.total}` : "Syncing…";
+    status = steps[p?.kind] ? `${steps[p.kind]}: ${count(p.done)} of ${count(p.total)}` : "Syncing…";
   } else if (state.tip === null) {
-    status = "Not synced yet.";
+    status = "Not synced yet";
   } else {
-    const agreed = state.agreed ? `, ${state.agreed.length} of ${state.servers.length} servers agreed` : "";
-    status = `Up to block ${count(state.tip)}${agreed}.`;
+    status = `Block ${count(state.tip)}`;
   }
-  if (state.problem) status += ` ${state.problem}`;
-  for (const warning of state.warnings) status += ` ${warning}`;
   $("status").textContent = status;
+  const failed = state.problem && !state.syncing;
+  const agreed = state.agreed?.length ?? 0;
+  let trust = "";
+  if (failed) trust = "Couldn't sync";
+  else if (agreed >= 2) trust = `${agreed} servers agree`;
+  else if (agreed === 1) trust = "1 server";
+  $("trust").textContent = trust;
+  $("trust").className = failed ? "bad" : agreed >= 2 ? "good" : "";
+  const problems = [...(failed ? [state.problem] : []), ...state.warnings];
+  $("sync-problem").hidden = !problems.length;
+  $("sync-problem").textContent = problems.join(" ");
 
   $("history").classList.toggle("empty", !state.history.length);
   if (!state.history.length) {
