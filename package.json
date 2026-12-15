@@ -1,0 +1,11 @@
+{
+  "name": "garner-extension",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test/extension.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.0"
+  }
+}

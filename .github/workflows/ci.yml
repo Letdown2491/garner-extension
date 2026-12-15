@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build the extension
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: garner-extension
+
+      - uses: actions/checkout@v7
+        with:
+          repository: Letdown2491/electuary
+          path: electuary
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: electuary
+
+      - name: Install wasm-bindgen-cli at the version Electuary needs
+        run: |
+          version=$(electuary/js/build.sh --wasm-bindgen-version)
+          [ "$(wasm-bindgen --version 2>/dev/null)" = "wasm-bindgen $version" ] ||
+            cargo install wasm-bindgen-cli --locked --version "$version"
+
+      - name: Build Electuary's library
+        run: electuary/js/build.sh
+
+      - name: Build the extension
+        run: garner-extension/build.sh
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: garner-extension
+          path: garner-extension/dist/garner.zip

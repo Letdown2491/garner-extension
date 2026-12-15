@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Garner</title>
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header>
+  <strong><img src="icons/icon-32.png" alt="">Garner</strong>
+  <span id="network"></span>
+</header>
+
+<p id="error" class="error" hidden></p>
+
+<section id="setup" hidden>
+  <p class="note">Garner in the browser is new, and nobody has independently audited it, so don't keep real savings in it.</p>
+  <label class="choice"><input type="radio" name="mode" value="new" checked> New wallet</label>
+  <label class="choice"><input type="radio" name="mode" value="restore"> Restore from a phrase</label>
+  <div id="restore-fields" hidden>
+    <label class="field">Recovery phrase
+      <textarea id="phrase" rows="3" autocomplete="off" spellcheck="false"></textarea>
+    </label>
+    <label class="field">Birthday block, if you have it
+      <input id="birthday" type="number" min="0">
+    </label>
+  </div>
+  <label class="field">Password
+    <input id="new-password" type="password" autocomplete="new-password">
+  </label>
+  <details>
+    <summary>Network and servers</summary>
+    <label class="field">Network
+      <select id="network-choice">
+        <option value="mainnet">Mainnet</option>
+        <option value="devnet">Devnet</option>
+      </select>
+    </label>
+    <label class="field">Servers, one per line
+      <textarea id="servers" rows="2" spellcheck="false"></textarea>
+    </label>
+  </details>
+  <button id="set-up">Make wallet</button>
+</section>
+
+<section id="backup" hidden>
+  <h2>Your recovery phrase</h2>
+  <p>Write these words down, in order. They're the only way back into the wallet.</p>
+  <p id="backup-words" class="phrase"></p>
+  <p class="note">Birthday block <span id="backup-birthday" class="figure"></span>. Keep it with the words: restoring is faster with it.</p>
+  <button id="backed-up">I've written them down</button>
+</section>
+
+<section id="main" hidden>
+  <div class="balance">
+    <span id="spendable"></span>
+    <span id="other"></span>
+  </div>
+  <p class="status" id="status"></p>
+
+  <h2>Receive</h2>
+  <div class="address"><code id="address"></code><button id="copy" class="quiet">Copy</button></div>
+
+  <h2>Send</h2>
+  <div id="locked-send">
+    <label class="field">Password
+      <input id="password" type="password" autocomplete="current-password">
+    </label>
+    <button id="unlock">Unlock to send</button>
+  </div>
+  <div id="send-form">
+    <label class="field">To
+      <input id="to" spellcheck="false" placeholder="xsl1…">
+    </label>
+    <label class="field">Amount in XSL
+      <input id="amount" type="number" min="0" step="0.00000001">
+    </label>
+    <label class="choice"><input id="all" type="checkbox"> Send everything</label>
+    <button id="prepare">Review</button>
+  </div>
+  <div id="confirm" hidden>
+    <p id="confirm-text"></p>
+    <button id="send">Send</button>
+    <button id="cancel" class="line">Cancel</button>
+  </div>
+
+  <h2>History</h2>
+  <ul id="history"></ul>
+
+  <footer>
+    <div class="row">
+      <button id="sync" class="quiet">Sync now</button>
+      <button id="lock" class="quiet">Lock</button>
+    </div>
+    <button id="remove" class="danger">Remove this wallet</button>
+  </footer>
+</section>
+
+<script type="module" src="popup.js"></script>
+</body>
+</html>
