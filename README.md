@@ -2,6 +2,12 @@
 
 Garner is a small wallet for [Scruple](https://scruple.money) that never tells servers which addresses are yours. This is Garner as a browser extension, for Chrome and Firefox. It's built on [Electuary](https://github.com/Letdown2491/electuary)'s JavaScript library, and [Garner for Android](https://github.com/Letdown2491/garner-wallet) is its sibling. It makes or restores a wallet, syncs in the background, shows the balance and each payment's details, and sends and receives, with a choice of fee, a higher fee for a payment that's stuck, and a safe way to send again when a connection drops. Payments show up within seconds while it's open, and a notification says when one arrives while it's closed. Its settings manage servers, show the recovery phrase again, hide amounts and check all blocks again. Nobody has independently audited it, so don't keep real savings in it.
 
+<p>
+  <img src="docs/screenshots/garner-1-home.png" alt="Garner's home screen, with the balance and recent payments" width="270">
+  <img src="docs/screenshots/garner-2-payment.png" alt="The details of a payment Garner sent" width="270">
+  <img src="docs/screenshots/garner-3-settings.png" alt="Garner's settings" width="270">
+</p>
+
 It does what Garner for Android does, except scan QR codes: it shows them, but a browser popup is no place for a camera.
 
 ## Try it
@@ -21,6 +27,8 @@ This takes Electuary's library from its [npm release](https://www.npmjs.com/pack
 Firefox and browsers built on it keep new extensions in the Extensions menu, the puzzle piece. Choose "Pin to Toolbar" there to keep Garner in sight.
 
 `npm test` drives the extension in headless Chromium against the public servers, after `npx playwright install chromium`.
+
+`node tools/screenshots.mjs` redraws the pictures in `docs/screenshots` from the real popup, with a made-up wallet, for the README and the stores.
 
 ## Try it without real coins
 
