@@ -8,5 +8,8 @@
   },
   "devDependencies": {
     "playwright": "1.66.0"
+  },
+  "dependencies": {
+    "electuary": "0.4.0"
   }
 }

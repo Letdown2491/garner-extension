@@ -6,26 +6,25 @@ It does what Garner for Android does, except scan QR codes: it shows them, but a
 
 ## Try it
 
-Put Electuary's repository beside this one, build its JavaScript library, then build the extension:
+Build it with Node.js 24 and Python 3:
 
 ```sh
-git clone https://github.com/Letdown2491/electuary ../electuary
-../electuary/js/build.sh
+npm ci
 ./build.sh
 ```
 
-The library needs what [Electuary's guide](https://github.com/Letdown2491/electuary/blob/main/js/README.md#build-it) says. Set `ELECTUARY=PATH` if Electuary is somewhere else.
+This takes Electuary's library from its [npm release](https://www.npmjs.com/package/electuary), unchanged. To try Electuary built from source instead, run its `js/build.sh` and then `ELECTUARY=../electuary ./build.sh`, but don't send that build to a store.
 
 - **Chrome:** open `chrome://extensions`, turn on developer mode, choose "Load unpacked" and pick the `extension` folder.
 - **Firefox:** open `about:debugging#/runtime/this-firefox`, choose "Load Temporary Add-on…" and pick `dist/garner.zip`. Firefox forgets it when it closes. The zip also works when Firefox is a Flatpak that can't read the folder, and `./build.sh` rewrites it in place so that Reload picks up changes.
 
 Firefox and browsers built on it keep new extensions in the Extensions menu, the puzzle piece. Choose "Pin to Toolbar" there to keep Garner in sight.
 
-`npm test` drives the extension in headless Chromium against the public servers, after `npm ci` and `npx playwright install chromium`.
+`npm test` drives the extension in headless Chromium against the public servers, after `npx playwright install chromium`.
 
 ## Try it without real coins
 
-Run a private test chain from Electuary:
+Run a private test chain from [Electuary's repository](https://github.com/Letdown2491/electuary), cloned beside this one:
 
 ```sh
 ../electuary/tools/phone-devnet.sh               # leave it running
@@ -45,6 +44,10 @@ Choose Devnet under "Network and servers" when making a wallet, then mine some c
 - **If the connection drops while sending,** the payment is marked as one that may have gone out, and Send again resends the same signed payment, which can't pay twice. It's marked before sending starts, so a browser that stops the extension part way leaves it marked too.
 - **The phrase is shown again only with the password,** even when the wallet is unlocked, so nobody passing an open popup can read it.
 - **Fees come from every server,** and the lowest is used, so one server can't push them up. A higher fee for a stuck payment uses the priority rate.
+
+## Privacy
+
+Garner's developer collects nothing. The [privacy policy](PRIVACY.md) says what stays in your browser and what goes to the servers.
 
 ## Licence
 

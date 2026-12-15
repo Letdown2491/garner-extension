@@ -23,19 +23,16 @@
     }
   },
   "permissions": ["storage", "alarms", "notifications"],
-  "host_permissions": [
-    "https://node1.electuary.xyz/*",
-    "https://electuary.ruxit.tech/*",
-    "http://127.0.0.1/*",
-    "http://localhost/*"
-  ],
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   },
   "browser_specific_settings": {
     "gecko": {
       "id": "garner@electuary.xyz",
-      "strict_min_version": "128.0"
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": ["financialAndPaymentInfo"]
+      }
     }
   }
 }

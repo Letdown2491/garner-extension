@@ -1,15 +1,21 @@
 #!/bin/sh
 # Copy Electuary's JavaScript library into the extension, and pack it all into dist/garner.zip.
-# Build the library first, in Electuary's repository beside this one:
+# The library is the release on npm, unchanged, so store reviewers can compare it with that:
 #
-#   ../electuary/js/build.sh
+#   npm ci
 #   ./build.sh
 #
-# Set ELECTUARY if Electuary is somewhere else.
+# To try a build of Electuary from source instead, set ELECTUARY to its repository after running
+# its js/build.sh. Don't submit that to a store.
 set -eu
 cd "$(dirname "$0")"
-pkg="${ELECTUARY:-../electuary}/js/pkg"
-[ -f "$pkg/electuary.js" ] || { echo "build Electuary's library first: ${ELECTUARY:-../electuary}/js/build.sh" >&2; exit 1; }
+if [ -n "${ELECTUARY:-}" ]; then
+    pkg="$ELECTUARY/js/pkg"
+    [ -f "$pkg/electuary.js" ] || { echo "build Electuary's library first: $ELECTUARY/js/build.sh" >&2; exit 1; }
+else
+    pkg=node_modules/electuary/pkg
+    [ -f "$pkg/electuary.js" ] || { echo "install Electuary's library first: npm ci" >&2; exit 1; }
+fi
 rm -rf extension/pkg
 mkdir extension/pkg
 cp -r "$pkg/electuary.js" "$pkg/electuary_bg.wasm" "$pkg/snippets" extension/pkg/
