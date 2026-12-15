@@ -5,6 +5,7 @@
 import init, {
   Wallet, HttpServer, newPhrase, newWalletBirthday, encryptPhrase, decryptPhrase, feeRates, checkAddress,
 } from "./pkg/electuary.js";
+import { parseLink, toGrains, fromGrains } from "./link.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
 const GRAINS = 100_000_000;
@@ -256,14 +257,40 @@ async function rate(fee) {
 
 async function prepare({ address, amount, all, fee }) {
   checkAddress(address, settings.network);
-  const howMuch = all
-    ? { kind: "all" }
-    : { kind: "exact", grains: Math.round(Number(amount) * GRAINS) };
-  if (!all && !(howMuch.grains > 0)) throw new Error("Enter an amount.");
+  let howMuch = { kind: "all" };
+  if (!all) {
+    const grains = toGrains(String(amount).trim());
+    if (!grains) throw new Error("Enter an amount, such as 1.5.");
+    if (grains > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("That's more than can be sent.");
+    howMuch = { kind: "exact", grains: Number(grains) };
+  }
   const feeRate = await rate(fee);
   await stopSync();
   dropPayment();
   payment = wallet.preparePayment(address, howMuch, feeRate);
+}
+
+// A payment link, pasted into Send. It only fills in the payment: nothing is signed until the
+// owner reviews it, and the wallet still picks the fee. Null if the text isn't a link.
+function readLink({ text }) {
+  const link = parseLink(text);
+  if (!link) return null;
+  let address;
+  try {
+    ({ address } = checkAddress(link.address, settings.network));
+  } catch {
+    const prefixes = { xsl1: "mainnet", txsl1: "testnet", dxsl1: "devnet" };
+    const other = Object.entries(prefixes).find(([prefix]) => link.address.toLowerCase().startsWith(prefix))?.[1];
+    throw new Error(other && other !== settings.network
+      ? `This link is for a ${other} wallet, and this one is on ${settings.network}.`
+      : "The address in this link isn't valid.");
+  }
+  return {
+    address,
+    amount: link.grains === null ? "" : fromGrains(link.grains),
+    label: link.label,
+    message: link.message,
+  };
 }
 
 // Send something signed. Until it's sent, it counts as maybe sent, so that if the browser stops
@@ -509,6 +536,7 @@ const actions = {
   lock: async () => lock(),
   sync: async () => void sync(),
   prepare,
+  readLink: async (message) => readLink(message),
   cancel: async () => dropPayment(),
   send,
   prepareBump,

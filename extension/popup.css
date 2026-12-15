@@ -160,3 +160,8 @@ button.setting.warn { color: var(--warning); }
 .found p + p { margin-top: 6px; }
 .passed { font: 13px var(--mono); color: var(--soft); }
 .passed::before { content: "✓"; margin-right: 10px; color: var(--good); }
+
+.from-link { margin-top: 10px; padding: 10px 12px; border-left: 2px solid var(--muted); background: var(--raised); }
+.from-link .label { margin-bottom: 4px; }
+.from-link p { margin: 0; word-break: break-word; }
+.from-link p + p { margin-top: 4px; }

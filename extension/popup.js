@@ -26,6 +26,8 @@ let sendingAll = false;
 let sure = null; // Which of the two big settings is waiting to be confirmed.
 let found = null; // What checking a new server found, for the address it was checked at.
 let listed = null; // The servers on electuary.xyz, once fetched.
+let fromLink = null; // What a pasted payment link said about who's being paid.
+let typed = ""; // The To field before a link was pasted, to go back to if the link is bad.
 
 const xsl = (grains) => `${(grains / GRAINS).toLocaleString(undefined, { maximumFractionDigits: 8 })} XSL`;
 const count = (n) => n.toLocaleString();
@@ -241,6 +243,11 @@ function qr(text) {
 }
 
 function renderSend() {
+  $("from-link").hidden = !fromLink;
+  $("link-label").hidden = !fromLink?.label;
+  $("link-label").textContent = fromLink?.label ?? "";
+  $("link-message").hidden = !fromLink?.message;
+  $("link-message").textContent = fromLink?.message ?? "";
   $("to-spend").textContent = `${xsl(state.balance.spendable)} to spend`;
   $("amount").disabled = sendingAll;
   if (sendingAll) $("amount").value = "Everything";
@@ -450,7 +457,31 @@ button("copy-txid", async () => {
   $("copy-txid").textContent = "Copied";
 });
 
-// Sending.
+// Sending. A payment link pasted or dropped into To fills in the payment. Its label and message
+// are the link's own words, shown as such: anyone can make a link that says "Corner Café".
+$("to").addEventListener("input", async () => {
+  const text = $("to").value;
+  if (!/^\s*(scruple|payto):/i.test(text)) {
+    typed = text;
+    if (fromLink) {
+      fromLink = null;
+      render();
+    }
+    return;
+  }
+  try {
+    const filled = await ask("readLink", { text });
+    $("to").value = typed = filled.address;
+    $("amount").value = filled.amount;
+    sendingAll = false;
+    fromLink = filled.label || filled.message ? filled : null;
+    say();
+  } catch {
+    $("to").value = typed; // The reason is on screen.
+    fromLink = null;
+  }
+  render();
+});
 $("all").addEventListener("click", () => {
   sendingAll = !sendingAll;
   $("amount").value = "";
@@ -467,8 +498,9 @@ button("cancel", async () => {
 });
 button("send-it", async () => {
   const sent = await ask("send");
-  $("to").value = $("amount").value = "";
+  $("to").value = $("amount").value = typed = "";
   sendingAll = false;
+  fromLink = null;
   if (sent.unsure) {
     go("home", { error: "The connection dropped, so this may or may not have been sent. Don't pay again: it's listed below, and Send again is safe." });
   } else {

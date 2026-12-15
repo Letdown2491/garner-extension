@@ -95,8 +95,13 @@
 
 <section id="send" hidden>
   <label class="field">To
-    <input id="to" spellcheck="false" placeholder="Scruple address">
+    <input id="to" spellcheck="false" placeholder="Scruple address or payment link">
   </label>
+  <div id="from-link" class="from-link" hidden>
+    <span class="label">From the link, not checked</span>
+    <p id="link-label"></p>
+    <p id="link-message" class="note"></p>
+  </div>
   <label class="field">Amount in XSL
     <input id="amount" inputmode="decimal" placeholder="0">
   </label>

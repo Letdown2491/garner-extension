@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node test/extension.mjs",
+    "test": "node --test test/links.mjs && node test/extension.mjs",
     "test:devnet": "PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS=1 node test/devnet.mjs"
   },
   "devDependencies": {

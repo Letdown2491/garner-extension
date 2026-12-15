@@ -1,6 +1,6 @@
 // Drives Garner in headless Chromium against the public mainnet servers: making a wallet, syncing,
 // the address and its QR code, hiding amounts, locking and unlocking, a payment it can't afford,
-// relocking when the popup closes, coming back after Chrome stops the background script, the
+// payment links pasted into Send, relocking when the popup closes, coming back after Chrome stops the background script, the
 // phrase shown again, checking and changing servers, checking all blocks again, and removing the
 // wallet. It needs the network. Run ./build.sh first, then: npm test
 import assert from "node:assert/strict";
@@ -83,6 +83,24 @@ try {
   await page.click("#unlock");
   await page.waitForSelector(shown("send"));
   done("it locks, and unlocks only with the right password");
+
+  await page.fill("#to", `payto://scruple/${address}?amount=XSL:0.25&receiver-name=Corner%20Caf%E2%80%8B%C3%A9&message=Order%2042`);
+  await page.waitForFunction((a) => document.getElementById("to").value === a, address);
+  assert.equal(await page.inputValue("#amount"), "0.25");
+  assert.equal(await page.textContent("#link-label"), "Corner Café");
+  assert.equal(await page.textContent("#link-message"), "Order 42");
+  await page.fill("#to", `scruple:dxsl1${address.slice(4)}?amount=1`);
+  await page.waitForSelector(shown("error"));
+  assert.match(await page.textContent("#error"), /for a devnet wallet, and this one is on mainnet/);
+  assert.equal(await page.inputValue("#to"), address, "a bad link leaves what was there");
+  await page.fill("#to", `scruple:${address}`);
+  await page.waitForFunction(() => document.getElementById("amount").value === "");
+  assert.ok(!(await page.isVisible("#from-link")), "a link with no label shows nothing about the payee");
+  await page.fill("#to", `scruple:${address}?label=Someone`);
+  await page.waitForSelector(shown("from-link"));
+  await page.fill("#to", address);
+  assert.ok(!(await page.isVisible("#from-link")), "typing over a link drops what it said");
+  done("payment links fill in the address and amount, show the payee as the link's words, and refuse another network's");
 
   await page.fill("#to", address);
   await page.fill("#amount", "1");
