@@ -20,6 +20,11 @@ let progress = null;
 let report = null;
 let problem = null;
 let payment = null; // Prepared, waiting for the user to confirm.
+let bump = null; // A higher fee, prepared, waiting for the user to confirm.
+// Payments that may or may not have gone out: the connection dropped while sending, or the
+// browser stopped this script before it heard back. Kept in storage, since the second can't be
+// noticed until the script starts again.
+let unsure = [];
 
 const ready = init();
 
@@ -33,6 +38,7 @@ function load() {
     await ready;
     const stored = await api.storage.local.get(["saved", "settings"]);
     settings = stored.settings ?? DEFAULTS;
+    unsure = stored.unsure ?? [];
     if (stored.saved) wallet = Wallet.openLocked(fromBase64(stored.saved));
   })();
   return loading;
@@ -101,7 +107,8 @@ async function stopSync() {
 
 function state() {
   if (!wallet) return { hasWallet: false, network: settings.network };
-  const history = wallet.history().slice(-10).reverse();
+  const history = wallet.history().slice(-50).reverse();
+  const pending = wallet.pending();
   return {
     hasWallet: true,
     network: settings.network,
@@ -116,6 +123,10 @@ function state() {
     agreed: report?.agreed ?? null,
     problem,
     payment: payment?.details() ?? null,
+    bump: bump?.details() ?? null,
+    pending,
+    // Once a payment is in a block, or gone, there's nothing to be unsure about.
+    unsure: unsure.filter((txid) => pending.includes(txid)),
   };
 }
 
@@ -162,6 +173,8 @@ async function unlock({ password }) {
 function dropPayment() {
   payment?.free();
   payment = null;
+  bump?.free();
+  bump = null;
 }
 
 function lock() {
@@ -169,16 +182,48 @@ function lock() {
   if (wallet && !wallet.isLocked()) wallet.lock();
 }
 
-async function prepare({ address, amount, all }) {
+async function remember(txid, maybeSent) {
+  unsure = unsure.filter((t) => t !== txid);
+  if (maybeSent) unsure.push(txid);
+  await api.storage.local.set({ unsure });
+}
+
+// Rates come from every server, and the wallet takes the lowest, so one server can't push it up.
+async function rate(fee) {
+  const rates = await feeRates(servers());
+  return { low: rates.minimum, normal: rates.normal, priority: rates.priority }[fee] ?? rates.normal;
+}
+
+async function prepare({ address, amount, all, fee }) {
   checkAddress(address, settings.network);
-  await stopSync();
   const howMuch = all
     ? { kind: "all" }
     : { kind: "exact", grains: Math.round(Number(amount) * GRAINS) };
   if (!all && !(howMuch.grains > 0)) throw new Error("Enter an amount.");
-  const rates = await feeRates(servers());
+  const feeRate = await rate(fee);
+  await stopSync();
   dropPayment();
-  payment = wallet.preparePayment(address, howMuch, rates.normal);
+  payment = wallet.preparePayment(address, howMuch, feeRate);
+}
+
+// Send something signed. Until it's sent, it counts as maybe sent, so that if the browser stops
+// this script part way, the payment is treated that way when it starts again.
+async function submit(txid, work) {
+  await stopSync();
+  await remember(txid, true);
+  try {
+    const sent = await work();
+    await remember(txid, false);
+    return { txid: sent.txid };
+  } catch (e) {
+    // Only a refusal means it wasn't sent. Anything else, it may have gone out: the wallet keeps
+    // it as pending, and Send again is safe.
+    if (e.kind === "unsure") return { unsure: true };
+    await remember(txid, false);
+    throw e;
+  } finally {
+    await save();
+  }
 }
 
 async function send() {
@@ -186,17 +231,35 @@ async function send() {
   if (!confirmed) throw new Error("Nothing to send.");
   payment = null;
   try {
-    const sent = await wallet.submit(servers(), confirmed);
-    await save();
-    return { txid: sent.txid };
-  } catch (e) {
-    await save();
-    // The payment may have gone out. The wallet keeps it as pending, and a sync will tell.
-    if (e.kind === "unsure") return { unsure: true, message: e.message };
-    throw e;
+    return await submit(confirmed.details().txid, () => wallet.submit(servers(), confirmed));
   } finally {
     confirmed.free();
   }
+}
+
+// A higher fee for a payment that's waiting, at the priority rate. The person paid still gets
+// the same amount.
+async function prepareBump({ txid }) {
+  const feeRate = await rate("priority");
+  await stopSync();
+  dropPayment();
+  bump = wallet.prepareBump(txid, feeRate);
+}
+
+async function sendBump() {
+  const confirmed = bump;
+  if (!confirmed) throw new Error("Nothing to send.");
+  bump = null;
+  try {
+    return await submit(confirmed.details().txid, () => wallet.submitBump(servers(), confirmed));
+  } finally {
+    confirmed.free();
+  }
+}
+
+// Send a payment that may not have gone out. It can't pay twice.
+async function sendAgain({ txid }) {
+  return submit(txid, () => wallet.resubmit(servers(), txid));
 }
 
 async function remove() {
@@ -205,6 +268,7 @@ async function remove() {
   wallet?.free();
   wallet = null;
   report = problem = null;
+  unsure = [];
   await api.storage.local.clear();
 }
 
@@ -217,6 +281,9 @@ const actions = {
   prepare,
   cancel: async () => dropPayment(),
   send,
+  prepareBump,
+  sendBump,
+  sendAgain,
   remove,
 };
 

@@ -7,11 +7,13 @@
 </head>
 <body>
 <header>
-  <strong><img src="icons/icon-32.png" alt="">Garner</strong>
+  <button id="back" class="back" hidden aria-label="Back">←</button>
+  <strong id="title"><img src="icons/icon-32.png" alt="">Garner</strong>
   <span id="network"></span>
 </header>
 
 <p id="error" class="error" hidden></p>
+<p id="notice" class="notice" hidden></p>
 
 <section id="setup" hidden>
   <p class="note">Garner in the browser is new, and nobody has independently audited it, so don't keep real savings in it.</p>
@@ -21,9 +23,10 @@
     <label class="field">Recovery phrase
       <textarea id="phrase" rows="3" autocomplete="off" spellcheck="false"></textarea>
     </label>
-    <label class="field">Birthday block, if you have it
-      <input id="birthday" type="number" min="0">
+    <label class="field">First block to check
+      <input id="birthday" type="number" min="0" placeholder="Leave empty if unsure">
     </label>
+    <p class="note">If you wrote a block number down with the words, it makes restoring faster.</p>
   </div>
   <label class="field">Password
     <input id="new-password" type="password" autocomplete="new-password">
@@ -44,49 +47,24 @@
 </section>
 
 <section id="backup" hidden>
-  <h2>Your recovery phrase</h2>
   <p>Write these words down, in order. They're the only way back into the wallet.</p>
   <p id="backup-words" class="phrase"></p>
-  <p class="note">Birthday block <span id="backup-birthday" class="figure"></span>. Keep it with the words: restoring is faster with it.</p>
+  <p class="note">First block to check: <span id="backup-birthday" class="figure"></span>. Keep it with the words: restoring is faster with it.</p>
   <button id="backed-up">I've written them down</button>
 </section>
 
-<section id="main" hidden>
+<section id="home" hidden>
   <div class="balance">
     <span id="spendable"></span>
     <span id="other"></span>
   </div>
   <p class="status" id="status"></p>
-
-  <h2>Receive</h2>
-  <div class="address"><code id="address"></code><button id="copy" class="quiet">Copy</button></div>
-
-  <h2>Send</h2>
-  <div id="locked-send">
-    <label class="field">Password
-      <input id="password" type="password" autocomplete="current-password">
-    </label>
-    <button id="unlock">Unlock to send</button>
+  <div class="row">
+    <button id="to-receive" class="line">Receive</button>
+    <button id="to-send">Send</button>
   </div>
-  <div id="send-form">
-    <label class="field">To
-      <input id="to" spellcheck="false" placeholder="xsl1…">
-    </label>
-    <label class="field">Amount in XSL
-      <input id="amount" type="number" min="0" step="0.00000001">
-    </label>
-    <label class="choice"><input id="all" type="checkbox"> Send everything</label>
-    <button id="prepare">Review</button>
-  </div>
-  <div id="confirm" hidden>
-    <p id="confirm-text"></p>
-    <button id="send">Send</button>
-    <button id="cancel" class="line">Cancel</button>
-  </div>
-
-  <h2>History</h2>
-  <ul id="history"></ul>
-
+  <h2>Payments</h2>
+  <ul id="history" class="list"></ul>
   <footer>
     <div class="row">
       <button id="sync" class="quiet">Sync now</button>
@@ -94,6 +72,85 @@
     </div>
     <button id="remove" class="danger">Remove this wallet</button>
   </footer>
+</section>
+
+<section id="receive" hidden>
+  <p class="note">Share this address to be paid. It changes once something pays it, so each payment gets a fresh one.</p>
+  <p class="address"><code id="address"></code></p>
+  <button id="copy" class="line">Copy address</button>
+</section>
+
+<!-- Shown in place of a screen that needs the keys while the wallet is locked. -->
+<section id="unlock-form" hidden>
+  <p class="note" id="unlock-why"></p>
+  <label class="field">Password
+    <input id="password" type="password" autocomplete="current-password">
+  </label>
+  <button id="unlock">Unlock</button>
+</section>
+
+<section id="send" hidden>
+  <label class="field">To
+    <input id="to" spellcheck="false" placeholder="Scruple address">
+  </label>
+  <label class="field">Amount in XSL
+    <input id="amount" inputmode="decimal" placeholder="0">
+  </label>
+  <div class="spread">
+    <span class="note" id="to-spend"></span>
+    <button id="all" class="quiet small">Send all</button>
+  </div>
+  <span class="label fee-label" id="fee-label">Fee</span>
+  <div class="fees" role="radiogroup" aria-labelledby="fee-label">
+    <label><input type="radio" name="fee" value="low"><b>Low</b><span>can wait</span></label>
+    <label><input type="radio" name="fee" value="normal" checked><b>Normal</b><span>usual choice</span></label>
+    <label><input type="radio" name="fee" value="priority"><b>Priority</b><span>when busy</span></label>
+  </div>
+  <button id="prepare">Review</button>
+</section>
+
+<section id="review" hidden>
+  <span id="review-amount" class="big"></span>
+  <div>
+    <span class="label">To</span>
+    <p id="review-to" class="data"></p>
+  </div>
+  <dl class="lines">
+    <dt>Fee</dt><dd id="review-fee"></dd>
+    <dt class="strong">Total</dt><dd id="review-total" class="strong"></dd>
+    <dt id="review-left-label">Left over</dt><dd id="review-left"></dd>
+  </dl>
+  <p class="note">Signed, but not sent yet. Once it's in a block, nobody can undo it.</p>
+  <button id="send-it">Send it</button>
+  <button id="cancel" class="quiet">Cancel</button>
+</section>
+
+<section id="details" hidden>
+  <span id="details-amount" class="big"></span>
+  <div id="details-to-block">
+    <span class="label" id="details-to-label">To</span>
+    <div id="details-to"></div>
+  </div>
+  <dl class="lines" id="details-lines"></dl>
+  <div>
+    <span class="label">Transaction ID</span>
+    <p id="details-txid" class="data small"></p>
+    <button id="copy-txid" class="quiet small">Copy ID</button>
+  </div>
+  <button id="speed-up" hidden>Speed it up</button>
+  <button id="send-again" class="line" hidden>Send again</button>
+  <p id="details-gone" class="note" hidden>This payment isn't in the wallet any more. Another one may have replaced it.</p>
+</section>
+
+<section id="bump" hidden>
+  <p class="note">Miners pick the payments that pay them most. A higher fee gets yours into a block sooner. The person you're paying still gets the same amount.</p>
+  <dl class="lines">
+    <dt>Fee now</dt><dd id="bump-old"></dd>
+    <dt class="strong">New fee</dt><dd id="bump-new" class="strong"></dd>
+    <dt>Extra cost</dt><dd id="bump-extra"></dd>
+  </dl>
+  <button id="send-bump">Pay the higher fee</button>
+  <button id="cancel-bump" class="quiet">Cancel</button>
 </section>
 
 <script type="module" src="popup.js"></script>

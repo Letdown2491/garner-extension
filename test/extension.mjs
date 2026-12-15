@@ -27,6 +27,15 @@ async function openPopup() {
   return page;
 }
 
+// Whether choosing Send asks for the password.
+async function locked(page) {
+  await page.click("#to-send");
+  await page.waitForSelector(`${shown("unlock-form")}, ${shown("send")}`);
+  const asks = await page.isVisible("#unlock-form");
+  await page.click("#back");
+  return asks;
+}
+
 async function synced(page) {
   await page.waitForFunction(() => /^Up to block/.test(document.getElementById("status").textContent), null, {
     timeout: 120_000,
@@ -48,34 +57,38 @@ try {
   const start = Date.now();
   assert.match(await synced(page), /2 of 2 servers agreed/);
   assert.equal(await page.textContent("#spendable"), "0 XSL");
-  assert.match(await page.textContent("#address"), /^xsl1/);
+  await page.click("#to-receive");
+  const address = await page.textContent("#address");
+  assert.match(address, /^xsl1/);
+  await page.click("#back");
   done(`it syncs with both servers agreeing, in ${((Date.now() - start) / 1000).toFixed(1)} s`);
 
-  assert.ok(await page.isVisible("#send-form"), "a new wallet starts unlocked");
+  assert.ok(!(await locked(page)), "a new wallet starts unlocked");
   await page.click("#lock");
-  await page.waitForSelector(shown("locked-send"));
+  assert.ok(await locked(page));
+  await page.click("#to-send");
   await page.fill("#password", "wrong");
   await page.click("#unlock");
   await page.waitForSelector(shown("error"));
   assert.match(await page.textContent("#error"), /wrong password/);
   await page.fill("#password", "hunter2");
   await page.click("#unlock");
-  await page.waitForSelector(shown("send-form"));
+  await page.waitForSelector(shown("send"));
   done("it locks, and unlocks only with the right password");
 
-  await page.fill("#to", await page.textContent("#address"));
+  await page.fill("#to", address);
   await page.fill("#amount", "1");
   await page.click("#prepare");
   await page.waitForFunction(() => /not enough/.test(document.getElementById("error").textContent), null, {
     timeout: 60_000,
   });
-  assert.ok(!(await page.isVisible("#confirm")));
+  assert.ok(!(await page.isVisible("#review")));
   done("a payment it can't afford is refused");
 
   await page.close();
   page = await openPopup();
-  await page.waitForSelector(shown("main"));
-  await page.waitForSelector(shown("locked-send"));
+  await page.waitForSelector(shown("home"));
+  assert.ok(await locked(page));
   done("closing the popup locks the wallet");
 
   await page.close();
@@ -83,9 +96,9 @@ try {
   await session.send("ServiceWorker.enable");
   await session.send("ServiceWorker.stopAllWorkers");
   page = await openPopup();
-  await page.waitForSelector(shown("main"), { timeout: 30_000 });
+  await page.waitForSelector(shown("home"), { timeout: 30_000 });
   await synced(page);
-  assert.ok(await page.isVisible("#locked-send"));
+  assert.ok(await locked(page));
   done("after Chrome stops the background script, the wallet comes back locked and syncs");
 
   page.once("dialog", (d) => d.accept());
