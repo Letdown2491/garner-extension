@@ -120,3 +120,43 @@ button.small { width: auto; min-height: 32px; margin: 0; padding: 4px 10px; }
 .list .waiting { color: var(--gold); }
 .list .in { color: var(--good); }
 #history li { padding: 0; border: 0; }
+
+/* Settings, servers and the QR code */
+button.icon { width: auto; min-height: 0; margin: 0; padding: 4px; background: none; color: var(--soft); font: 500 14px var(--mono); line-height: 0; }
+button.icon:hover { background: var(--raised); color: var(--ink); }
+header button.icon { margin: 0 -4px 0 10px; }
+
+button.balance { min-height: 0; margin: 0; padding: 4px 0 2px; background: none; color: var(--ink); text-align: left; font: inherit; }
+button.balance:hover { background: none; }
+button.balance:hover #spendable { color: var(--soft); }
+
+.qr { width: 196px; margin: 4px auto 0; background: var(--ink); }
+.qr svg { display: block; width: 100%; height: auto; }
+.qr path { fill: var(--paper); }
+
+.settings, .servers { list-style: none; padding: 0; margin: 0; }
+.settings li { border-bottom: 1px solid var(--rule); }
+button.setting { display: flex; flex-direction: column; align-items: flex-start; width: 100%; min-height: 0; margin: 0; padding: 12px 0; background: none; color: var(--ink); text-align: left; font: 500 14px var(--mono); }
+button.setting:hover { background: var(--raised); }
+button.setting small { margin-top: 3px; color: var(--muted); font-size: 12px; font-weight: 400; }
+button.setting.warn { color: var(--warning); }
+.confirm { padding: 12px 0 16px; }
+.confirm button { margin-top: 10px; }
+.note.small { font-size: 12px; margin-top: 18px; color: var(--muted); }
+.note.muted { color: var(--muted); }
+
+.servers li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 6px 12px 14px; margin-top: 8px; background: var(--raised); border: 1px solid var(--rule); font: 13px var(--mono); }
+.servers li > span { display: flex; flex-direction: column; min-width: 0; }
+.servers b { font-weight: 800; word-break: break-all; }
+.servers small { margin-top: 3px; color: var(--muted); font-size: 12px; }
+.servers .good { color: var(--good); }
+.servers .bad { color: var(--warning); }
+.servers.plain li { margin: 0; padding: 10px 0; background: none; border: 0; border-bottom: 1px solid var(--rule); }
+.servers.plain li:last-child { border-bottom: 0; }
+.servers.plain > li > small { margin: 0; }
+
+.found { padding: 12px 14px; background: var(--raised); border: 1px solid var(--rule); }
+.found p { margin: 0; }
+.found p + p { margin-top: 6px; }
+.passed { font: 13px var(--mono); color: var(--soft); }
+.passed::before { content: "✓"; margin-right: 10px; color: var(--good); }

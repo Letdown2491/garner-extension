@@ -10,6 +10,9 @@
   <button id="back" class="back" hidden aria-label="Back">←</button>
   <strong id="title"><img src="icons/icon-32.png" alt="">Garner</strong>
   <span id="network"></span>
+  <button id="to-settings" class="icon" hidden aria-label="Settings" title="Settings">
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Zm7.4-3.2c0-.5 0-1-.1-1.4l2-1.6-2-3.4-2.4.9a7.4 7.4 0 0 0-2.4-1.4L14 2.6h-4l-.5 2.5a7.4 7.4 0 0 0-2.4 1.4l-2.4-.9-2 3.4 2 1.6a7.6 7.6 0 0 0 0 2.8l-2 1.6 2 3.4 2.4-.9c.7.6 1.5 1.1 2.4 1.4l.5 2.5h4l.5-2.5c.9-.3 1.7-.8 2.4-1.4l2.4.9 2-3.4-2-1.6c.1-.4.1-.9.1-1.4Z"/></svg>
+  </button>
 </header>
 
 <p id="error" class="error" hidden></p>
@@ -54,10 +57,10 @@
 </section>
 
 <section id="home" hidden>
-  <div class="balance">
+  <button id="balance" class="balance" title="Click to hide or show amounts">
     <span id="spendable"></span>
     <span id="other"></span>
-  </div>
+  </button>
   <p class="status" id="status"></p>
   <div class="row">
     <button id="to-receive" class="line">Receive</button>
@@ -70,12 +73,12 @@
       <button id="sync" class="quiet">Sync now</button>
       <button id="lock" class="quiet">Lock</button>
     </div>
-    <button id="remove" class="danger">Remove this wallet</button>
   </footer>
 </section>
 
 <section id="receive" hidden>
   <p class="note">Share this address to be paid. It changes once something pays it, so each payment gets a fresh one.</p>
+  <div id="qr" class="qr" role="img" aria-label="The address as a QR code"></div>
   <p class="address"><code id="address"></code></p>
   <button id="copy" class="line">Copy address</button>
 </section>
@@ -151,6 +154,63 @@
   </dl>
   <button id="send-bump">Pay the higher fee</button>
   <button id="cancel-bump" class="quiet">Cancel</button>
+</section>
+
+<section id="settings" hidden>
+  <ul class="settings">
+    <li><button id="to-servers" class="setting"><span>Servers</span><small id="servers-summary"></small></button></li>
+    <li><button id="to-phrase" class="setting"><span>Recovery phrase</span><small>Show the 24 words again</small></button></li>
+    <li><button id="notify" class="setting"><span>Payment notifications</span><small id="notify-summary"></small></button></li>
+    <li><button id="hide" class="setting"><span>Amounts</span><small id="hide-summary"></small></button></li>
+    <li>
+      <button id="to-rescan" class="setting"><span>Check all blocks again</span><small>If a payment seems to be missing</small></button>
+      <div id="rescan-confirm" class="confirm" hidden>
+        <p class="note">Your balance will be wrong until it finishes.</p>
+        <button id="rescan">Check all blocks</button>
+        <button id="cancel-rescan" class="quiet">Cancel</button>
+      </div>
+    </li>
+    <li>
+      <button id="to-remove" class="setting warn"><span>Remove this wallet</span><small>From this browser only</small></button>
+      <div id="remove-confirm" class="confirm" hidden>
+        <p class="note">Only your 24 words can bring it back. Make sure you have them.</p>
+        <button id="remove">Remove the wallet</button>
+        <button id="cancel-remove" class="quiet">Cancel</button>
+      </div>
+    </li>
+  </ul>
+  <p class="note small" id="version"></p>
+</section>
+
+<section id="phrase-screen" hidden>
+  <p class="note">Anyone who has these words can spend your coins. Don't photograph them or type them into a website.</p>
+  <div id="phrase-ask">
+    <label class="field">Password
+      <input id="phrase-password" type="password" autocomplete="current-password">
+    </label>
+    <button id="show-phrase">Show the words</button>
+  </div>
+  <p id="phrase-words" class="phrase" hidden></p>
+</section>
+
+<section id="servers-screen" hidden>
+  <p class="note">Your wallet compares these servers to catch one that lies. Use at least two, run by different people.</p>
+  <ul id="server-list" class="servers"></ul>
+  <button id="to-add-server">Add a server</button>
+  <p class="note muted">No server sees your addresses or balance. Each one does see your internet address.</p>
+</section>
+
+<section id="add-server" hidden>
+  <label class="field">Server address
+    <input id="new-server" spellcheck="false" autocomplete="off" placeholder="https://">
+  </label>
+  <div id="server-found" class="found" hidden></div>
+  <button id="check-server">Check it</button>
+  <button id="add-it" hidden>Add this server</button>
+  <div id="listed-block" hidden>
+    <h2>Listed on electuary.xyz</h2>
+    <ul id="listed" class="servers plain"></ul>
+  </div>
 </section>
 
 <script type="module" src="popup.js"></script>

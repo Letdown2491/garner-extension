@@ -1,7 +1,8 @@
 // Drives Garner in headless Chromium against the public mainnet servers: making a wallet, syncing,
-// locking and unlocking, a payment it can't afford, relocking when the popup closes, and coming
-// back after Chrome stops the background script. It needs the network. Run ./build.sh first, then:
-// npm test
+// the address and its QR code, hiding amounts, locking and unlocking, a payment it can't afford,
+// relocking when the popup closes, coming back after Chrome stops the background script, the
+// phrase shown again, checking and changing servers, checking all blocks again, and removing the
+// wallet. It needs the network. Run ./build.sh first, then: npm test
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -60,8 +61,15 @@ try {
   await page.click("#to-receive");
   const address = await page.textContent("#address");
   assert.match(address, /^xsl1/);
+  assert.ok(await page.isVisible("#qr svg path"), "the address has a QR code");
   await page.click("#back");
   done(`it syncs with both servers agreeing, in ${((Date.now() - start) / 1000).toFixed(1)} s`);
+
+  await page.click("#balance");
+  await page.waitForFunction(() => document.getElementById("spendable").textContent === "**.**** XSL");
+  await page.click("#balance");
+  await page.waitForFunction(() => document.getElementById("spendable").textContent === "0 XSL");
+  done("clicking the balance hides and shows amounts");
 
   assert.ok(!(await locked(page)), "a new wallet starts unlocked");
   await page.click("#lock");
@@ -101,7 +109,48 @@ try {
   assert.ok(await locked(page));
   done("after Chrome stops the background script, the wallet comes back locked and syncs");
 
-  page.once("dialog", (d) => d.accept());
+  await page.click("#to-settings");
+  await page.click("#to-phrase");
+  await page.fill("#phrase-password", "wrong");
+  await page.click("#show-phrase");
+  await page.waitForSelector(shown("error"));
+  assert.ok(!(await page.isVisible("#phrase-words")));
+  await page.fill("#phrase-password", "hunter2");
+  await page.click("#show-phrase");
+  await page.waitForSelector(shown("phrase-words"));
+  assert.equal((await page.textContent("#phrase-words")).split(" ").length, 24);
+  await page.click("#back");
+  assert.equal(await page.textContent("#phrase-words"), "");
+  done("the phrase is shown again only with the password, and goes when the screen does");
+
+  await page.click("#to-servers");
+  await page.waitForFunction(() => [...document.querySelectorAll("#server-list small")].filter((s) => /^Agrees at block/.test(s.textContent)).length === 2, null, { timeout: 60_000 });
+  await page.click('#server-list button[aria-label="Remove electuary.ruxit.tech"]');
+  await page.waitForFunction(() => document.querySelectorAll("#server-list li").length === 1);
+  await page.click('#server-list button[aria-label="Remove node1.electuary.xyz"]');
+  await page.waitForSelector(shown("error"));
+  assert.match(await page.textContent("#error"), /at least one server/);
+  await page.click("#to-add-server");
+  await page.waitForSelector(shown("listed-block"), { timeout: 30_000 });
+  await page.fill("#new-server", "not a server");
+  await page.click("#check-server");
+  await page.waitForSelector(shown("error"));
+  await page.click('#listed li:has-text("electuary.ruxit.tech") button');
+  await page.waitForSelector(shown("add-it"), { timeout: 30_000 });
+  assert.match(await page.textContent("#server-found"), /agrees with your wallet/);
+  await page.click("#add-it");
+  await page.waitForFunction(() => document.querySelectorAll("#server-list li").length === 2);
+  done("servers are checked, removed (never the last), and added from electuary.xyz's list");
+
+  await page.click("#back");
+  await page.click("#to-rescan");
+  await page.click("#rescan");
+  await page.waitForSelector(shown("home"));
+  assert.match(await synced(page), /2 of 2 servers agreed/);
+  done("it checks all blocks again");
+
+  await page.click("#to-settings");
+  await page.click("#to-remove");
   await page.click("#remove");
   await page.waitForSelector(shown("setup"));
   done("removing the wallet starts over");

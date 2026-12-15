@@ -22,7 +22,7 @@
       "32": "icons/icon-32.png"
     }
   },
-  "permissions": ["storage", "alarms"],
+  "permissions": ["storage", "alarms", "notifications"],
   "host_permissions": [
     "https://node1.electuary.xyz/*",
     "https://electuary.ruxit.tech/*",

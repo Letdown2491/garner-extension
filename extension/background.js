@@ -1,6 +1,7 @@
 // The wallet lives here, and only here: the popup asks for what it shows. Chrome runs this as a
 // service worker and Firefox as an event page. Either may be stopped when idle, so everything
-// that matters is saved as it changes, and the wallet comes back locked.
+// that matters is saved as it changes, and the wallet comes back locked. While a popup is open, it
+// follows a server's live stream, so payments show within seconds.
 import init, {
   Wallet, HttpServer, newPhrase, newWalletBirthday, encryptPhrase, decryptPhrase, feeRates, checkAddress,
 } from "./pkg/electuary.js";
@@ -10,7 +11,11 @@ const GRAINS = 100_000_000;
 const DEFAULTS = {
   network: "mainnet",
   servers: ["https://node1.electuary.xyz", "https://electuary.ruxit.tech"],
+  hidden: false, // Keep amounts off the home screen and out of notifications.
+  notify: true,
 };
+// The largest message an honest server sends on its stream is far smaller.
+const MAX_MESSAGE = 1 << 20;
 
 let wallet = null;
 let settings = DEFAULTS;
@@ -18,27 +23,40 @@ let loading = null;
 let syncing = null; // { controller, done }
 let progress = null;
 let report = null;
-let problem = null;
+let problem = null; // Why the last sync failed.
+let warnings = []; // What the last sync, or the stream since, warned about.
 let payment = null; // Prepared, waiting for the user to confirm.
 let bump = null; // A higher fee, prepared, waiting for the user to confirm.
 // Payments that may or may not have gone out: the connection dropped while sending, or the
 // browser stopped this script before it heard back. Kept in storage, since the second can't be
 // noticed until the script starts again.
 let unsure = [];
+// Whether a sync has ever finished. Until one has, everything a sync finds is old news, so it
+// doesn't notify.
+let synced = false;
+let sending = 0; // Payments going out, during which the stream mustn't change the wallet.
+let popups = 0; // Open popups. The stream is followed while there's one.
+let checks = {}; // Server URL to what checking it found.
 
 const ready = init();
 
 // Saved wallets and phrases are strings, since Chrome's storage only holds JSON.
-const toBase64 = (bytes) => btoa(String.fromCharCode(...bytes));
+// A big wallet has too many bytes to pass to fromCharCode at once.
+function toBase64(bytes) {
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
 const fromBase64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 const words = (bytes) => new TextDecoder().decode(bytes);
 
 function load() {
   loading ??= (async () => {
     await ready;
-    const stored = await api.storage.local.get(["saved", "settings"]);
-    settings = stored.settings ?? DEFAULTS;
+    const stored = await api.storage.local.get(["saved", "settings", "unsure", "synced"]);
+    settings = { ...DEFAULTS, ...stored.settings };
     unsure = stored.unsure ?? [];
+    synced = stored.synced ?? false;
     if (stored.saved) wallet = Wallet.openLocked(fromBase64(stored.saved));
   })();
   return loading;
@@ -48,10 +66,11 @@ async function save() {
   if (wallet) await api.storage.local.set({ saved: toBase64(wallet.save()) });
 }
 
-function servers() {
-  // Plain http only for a devnet on this computer.
-  return settings.servers.map((url) => new HttpServer(url, settings.network === "devnet"));
-}
+// Plain http only for a devnet on this computer.
+const connect = (url, network = settings.network) => new HttpServer(url, network === "devnet");
+const servers = () => settings.servers.map((url) => connect(url));
+const random = (low, high) => low + Math.random() * (high - low);
+const xsl = (grains) => `${(grains / GRAINS).toLocaleString(undefined, { maximumFractionDigits: 8 })} XSL`;
 
 // Tell an open popup to refresh, at most a few times a second.
 let telling = null;
@@ -65,8 +84,15 @@ function changed() {
 function sync() {
   if (!wallet) return Promise.resolve();
   if (syncing) return syncing.done;
+  // A payment going out has the wallet. Sync once it's done.
+  if (sending) {
+    syncIn(random(2_000, 10_000));
+    return Promise.resolve();
+  }
   const controller = new AbortController();
   const done = (async () => {
+    const known = new Set(wallet.history().map((e) => e.txid));
+    const news = synced && settings.notify;
     // Save as it goes, since the browser may stop this script at any moment, and call an
     // extension API now and then, which tells Chrome the worker is still busy.
     const keepGoing = setInterval(() => {
@@ -81,7 +107,14 @@ function sync() {
           changed();
         },
       });
-      problem = report.warnings.length ? report.warnings.join(" ") : null;
+      problem = null;
+      warnings = report.warnings;
+      if (!synced) await api.storage.local.set({ synced: (synced = true) });
+      // Payments that came in while no popup was open to show them.
+      if (news && !popups) {
+        const received = wallet.history().filter((e) => !known.has(e.txid) && e.net > 0);
+        if (received.length) tell(received);
+      }
     } catch (e) {
       if (!controller.signal.aborted) problem = e.message;
     } finally {
@@ -97,22 +130,41 @@ function sync() {
   return done;
 }
 
-// Only one call can change the wallet at a time, so a payment stops the sync first. That loses
-// nothing: the next sync carries on.
+// Until it's in a block, a payment is only a server's word.
+function tell(received) {
+  const grains = received.reduce((sum, e) => sum + e.net, 0);
+  const confirmed = received.every((e) => e.height !== null);
+  api.notifications.create("payment", {
+    type: "basic",
+    iconUrl: api.runtime.getURL("icons/icon-128.png"),
+    title: confirmed ? "Payment received" : "Payment on its way",
+    message: settings.hidden ? "Open Garner to see it." : xsl(grains),
+  }).catch(() => {});
+}
+
+// Only one call can change the wallet at a time, so a payment or a rescan stops the sync first.
+// That loses nothing: the next sync carries on. Another sync may start while one is finishing, so
+// this keeps going until none is running.
 async function stopSync() {
-  if (!syncing) return;
-  syncing.controller.abort(new Error("stopped to pay"));
-  await syncing.done;
+  while (syncing) {
+    syncing.controller.abort(new Error("stopped for another change"));
+    await syncing.done;
+  }
 }
 
 function state() {
-  if (!wallet) return { hasWallet: false, network: settings.network };
+  const version = api.runtime.getManifest().version;
+  if (!wallet) return { hasWallet: false, network: settings.network, version };
   const history = wallet.history().slice(-50).reverse();
   const pending = wallet.pending();
   return {
     hasWallet: true,
     network: settings.network,
+    version,
     servers: settings.servers,
+    hidden: settings.hidden,
+    notify: settings.notify,
+    checks,
     locked: wallet.isLocked(),
     balance: wallet.balance(),
     address: wallet.receiveAddress(),
@@ -122,6 +174,7 @@ function state() {
     progress,
     agreed: report?.agreed ?? null,
     problem,
+    warnings,
     payment: payment?.details() ?? null,
     bump: bump?.details() ?? null,
     pending,
@@ -133,10 +186,12 @@ function state() {
 async function setUp({ restore, phrase: typed, password, network, serverList, birthday }) {
   if (!password) throw new Error("Choose a password.");
   const chosen = {
+    ...DEFAULTS,
     network,
-    servers: serverList.split(/\s+/).filter(Boolean),
+    servers: [...new Set(serverList.split(/\s+/).filter(Boolean).map(tidy))],
   };
-  for (const url of chosen.servers) new HttpServer(url, network === "devnet"); // Throws if unusable.
+  if (!chosen.servers.length) throw new Error("Add a server.");
+  for (const url of chosen.servers) usable(url, network);
   const phrase = restore ? new TextEncoder().encode(typed) : newPhrase();
   try {
     const made = restore
@@ -144,12 +199,17 @@ async function setUp({ restore, phrase: typed, password, network, serverList, bi
       : Wallet.create(phrase, network, newWalletBirthday(network));
     const sealed = encryptPhrase(phrase, password);
     wallet?.free();
+    unfollow();
     wallet = made;
     settings = chosen;
     report = problem = null;
-    await api.storage.local.set({ sealed, settings });
+    warnings = [];
+    checks = {};
+    synced = false;
+    await api.storage.local.set({ sealed, settings, synced });
     await save();
     sync();
+    if (popups) follow();
     // A new phrase goes back to the popup once, to be written down. A restored one doesn't.
     return restore ? {} : { phrase: words(phrase), birthday: newWalletBirthday(network) };
   } finally {
@@ -209,9 +269,10 @@ async function prepare({ address, amount, all, fee }) {
 // Send something signed. Until it's sent, it counts as maybe sent, so that if the browser stops
 // this script part way, the payment is treated that way when it starts again.
 async function submit(txid, work) {
-  await stopSync();
-  await remember(txid, true);
+  sending++;
   try {
+    await stopSync();
+    await remember(txid, true);
     const sent = await work();
     await remember(txid, false);
     return { txid: sent.txid };
@@ -222,6 +283,7 @@ async function submit(txid, work) {
     await remember(txid, false);
     throw e;
   } finally {
+    sending--;
     await save();
   }
 }
@@ -264,12 +326,180 @@ async function sendAgain({ txid }) {
 
 async function remove() {
   await stopSync();
+  unfollow();
   lock();
   wallet?.free();
   wallet = null;
   report = problem = null;
+  warnings = [];
+  checks = {};
   unsure = [];
+  synced = false;
+  settings = DEFAULTS;
   await api.storage.local.clear();
+}
+
+// The recovery phrase, shown again. It always takes the password, even when the wallet is
+// unlocked, so nobody passing an open popup can read it.
+async function phrase({ password }) {
+  const { sealed } = await api.storage.local.get("sealed");
+  const secret = decryptPhrase(sealed, password);
+  try {
+    return { phrase: words(secret) };
+  } finally {
+    secret.fill(0);
+  }
+}
+
+// Forget what's been found and look through every block again. Pending payments and addresses stay.
+async function rescan() {
+  if (sending) throw new Error("Wait until the payment has gone out.");
+  await stopSync();
+  wallet.rescan();
+  synced = false;
+  report = problem = null;
+  warnings = [];
+  await api.storage.local.set({ synced });
+  await save();
+  sync();
+}
+
+async function choose(changes) {
+  settings = { ...settings, ...changes };
+  await api.storage.local.set({ settings });
+  changed();
+}
+
+// Servers.
+const tidy = (url) => url.trim().replace(/\/+$/, "");
+
+function usable(url, network = settings.network) {
+  if (!/^https?:\/\//.test(url)) throw new Error("That isn't a server address. They look like https://node1.electuary.xyz.");
+  try {
+    return connect(url, network);
+  } catch {
+    throw new Error(network === "devnet"
+      ? "That isn't a server address. They look like http://127.0.0.1:8750."
+      : "That isn't a server address. They look like https://node1.electuary.xyz.");
+  }
+}
+
+// Whether a server answers, and agrees with the wallet about the chain.
+async function check({ url }) {
+  const server = usable(tidy(url));
+  const found = await wallet.checkServer(server);
+  return { tipHeight: found.tipHeight, agrees: found.agrees };
+}
+
+// Check every server in use, showing each answer as it comes.
+async function checkAll() {
+  for (const url of settings.servers) {
+    checks[url] = { checking: true };
+    check({ url })
+      .then((found) => (checks[url] = found), (e) => (checks[url] = { problem: e.message }))
+      .then(changed);
+  }
+}
+
+async function addServer({ url }) {
+  url = tidy(url);
+  usable(url);
+  if (settings.servers.includes(url)) throw new Error("The wallet already uses that server.");
+  await choose({ servers: [...settings.servers, url] });
+  sync();
+}
+
+async function removeServer({ url }) {
+  if (settings.servers.length < 2) throw new Error("The wallet needs at least one server. Add another before you remove this one.");
+  delete checks[url];
+  await choose({ servers: settings.servers.filter((s) => s !== url) });
+  if (socket?.server === url) {
+    unfollow();
+    follow();
+  }
+}
+
+// The public list of servers on electuary.xyz. Empty if it can't be fetched.
+async function listed() {
+  if (settings.network !== "mainnet") return [];
+  try {
+    const list = JSON.parse(words(await new HttpServer("https://electuary.xyz").get("/servers.json")));
+    return list
+      .filter((s) => typeof s.url === "string" && s.url.startsWith("https://") && typeof s.operator === "string")
+      .map(({ url, operator }) => ({ url: tidy(url), operator }));
+  } catch {
+    return [];
+  }
+}
+
+// The live stream, followed while a popup is open, as Garner for Android does while it's on
+// screen. It asks a random server, and moves on to another if that one drops.
+let socket = null;
+let reconnect = null;
+let nextSync = null;
+
+function follow() {
+  if (!wallet || socket || reconnect || !popups) return;
+  const server = settings.servers[Math.floor(Math.random() * settings.servers.length)];
+  const ws = new WebSocket(`${server.replace(/^http/, "ws")}/v1/stream`);
+  ws.binaryType = "arraybuffer";
+  ws.server = server;
+  socket = ws;
+  // Anything sent before it connected was missed, so catch up.
+  ws.onopen = () => sync();
+  ws.onmessage = (event) => {
+    if (socket !== ws) return;
+    if (!(event.data instanceof ArrayBuffer) || event.data.byteLength > MAX_MESSAGE) return ws.close();
+    take(ws, new Uint8Array(event.data));
+  };
+  ws.onclose = () => {
+    if (socket !== ws) return;
+    socket = null;
+    reconnect = setTimeout(() => {
+      reconnect = null;
+      follow();
+    }, random(2_000, 10_000));
+  };
+}
+
+function unfollow() {
+  clearTimeout(reconnect);
+  reconnect = null;
+  const ws = socket;
+  socket = null;
+  ws?.close();
+}
+
+function take(ws, message) {
+  // Something else is changing the wallet. Catch up with a sync afterwards, rather than get in
+  // the way of a payment.
+  if (syncing || sending) return syncIn(random(2_000, 10_000));
+  let action;
+  try {
+    action = wallet.onStreamMessage(message);
+  } catch {
+    return ws.close(); // A bad message. Try again, maybe with another server.
+  }
+  if (action.kind === "changed") {
+    save();
+    changed();
+  } else if (action.kind === "sync") {
+    syncIn(action.afterMs);
+  } else if (action.kind === "warn" && !warnings.includes(action.text)) {
+    warnings = [...warnings, action.text];
+    changed();
+  }
+}
+
+// The delay hides which message made the wallet sync. One sync covers everything before it, so
+// there's no need for a second while one is due.
+function syncIn(milliseconds) {
+  if (nextSync) return;
+  nextSync = setTimeout(async () => {
+    nextSync = null;
+    await syncing?.done; // One that's running may have started too early to see the change.
+    sync();
+  }, milliseconds);
 }
 
 const actions = {
@@ -285,6 +515,15 @@ const actions = {
   sendBump,
   sendAgain,
   remove,
+  phrase,
+  rescan,
+  hide: ({ on }) => choose({ hidden: !!on }),
+  notify: ({ on }) => choose({ notify: !!on }),
+  check,
+  checkAll,
+  addServer,
+  removeServer,
+  listed,
 };
 
 api.runtime.onMessage.addListener((message, _sender, reply) => {
@@ -297,9 +536,26 @@ api.runtime.onMessage.addListener((message, _sender, reply) => {
   return true; // The reply comes later.
 });
 
-// Lock when the popup closes: paying means unlocking again.
+// Follow the live stream while a popup is open. Lock when it closes: paying means unlocking again.
 api.runtime.onConnect.addListener((port) => {
-  if (port.name === "popup") port.onDisconnect.addListener(() => load().then(lock));
+  if (port.name !== "popup") return;
+  popups++;
+  load().then(follow);
+  port.onDisconnect.addListener(() => {
+    popups--;
+    load().then(() => {
+      if (!popups) unfollow();
+      lock();
+    });
+  });
+});
+
+api.notifications.onClicked.addListener((id) => {
+  api.notifications.clear(id);
+  // Not every browser lets an extension open its own popup.
+  try {
+    api.action.openPopup?.().catch(() => {});
+  } catch {}
 });
 
 // Sync every half hour in the background, and when the popup opens.

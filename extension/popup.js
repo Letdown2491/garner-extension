@@ -1,9 +1,19 @@
 // The popup only shows what the background script tells it, and asks it to act. It has screens,
-// as Garner for Android does: home, receive, send, review, a payment's details, and a higher fee.
+// as Garner for Android does: home, receive, send, review, a payment's details, a higher fee,
+// settings, the phrase, and servers.
+import qrcode from "./vendor/qrcode.mjs";
+
 const api = globalThis.browser ?? globalThis.chrome;
 const GRAINS = 100_000_000;
 const $ = (id) => document.getElementById(id);
-const SCREENS = ["setup", "backup", "home", "receive", "unlock-form", "send", "review", "details", "bump"];
+const SCREENS = [
+  "setup", "backup", "home", "receive", "unlock-form", "send", "review", "details", "bump",
+  "settings", "phrase-screen", "servers-screen", "add-server",
+];
+// Where Back goes from each screen. Anything else goes home.
+const PARENTS = {
+  review: "send", bump: "details", "phrase-screen": "settings", "servers-screen": "settings", "add-server": "servers-screen",
+};
 
 // While this port is open the background keeps the wallet unlocked. Closing the popup locks it.
 api.runtime.connect({ name: "popup" });
@@ -13,9 +23,15 @@ let screen = "home";
 let selected = null; // The payment whose details are shown.
 let afterUnlock = null; // The screen to go on to once unlocked.
 let sendingAll = false;
+let sure = null; // Which of the two big settings is waiting to be confirmed.
+let found = null; // What checking a new server found, for the address it was checked at.
+let listed = null; // The servers on electuary.xyz, once fetched.
 
 const xsl = (grains) => `${(grains / GRAINS).toLocaleString(undefined, { maximumFractionDigits: 8 })} XSL`;
 const count = (n) => n.toLocaleString();
+// Amounts on the home screen, unless they're hidden.
+const masked = (grains) => (state.hidden ? "**.**** XSL" : xsl(grains));
+const host = (url) => url.replace(/^\w+:\/\//, "");
 
 // Answers can arrive out of order, so only the newest one is shown.
 let asked = 0;
@@ -52,7 +68,10 @@ function say(error, notice) {
 }
 
 function go(next, details = {}) {
+  // The phrase doesn't stay on screen once it's left.
+  if (screen === "phrase-screen" && next !== "phrase-screen") hidePhrase();
   screen = next;
+  sure = null;
   $("copy").textContent = "Copy address";
   $("copy-txid").textContent = "Copy ID";
   if ("selected" in details) selected = details.selected;
@@ -107,7 +126,8 @@ function line(list, name, value, strong = false) {
 
 const TITLES = {
   receive: "Receive", send: "Send", review: "Check the payment", bump: "Speed it up",
-  "unlock-form": "Unlock", backup: "Your recovery phrase",
+  "unlock-form": "Unlock", backup: "Your recovery phrase", settings: "Settings",
+  "phrase-screen": "Your recovery phrase", "servers-screen": "Servers", "add-server": "Add a server",
 };
 
 function render() {
@@ -127,21 +147,26 @@ function render() {
 
   const home = shown === "home" || shown === "setup";
   $("back").hidden = home || shown === "backup";
+  $("to-settings").hidden = shown !== "home";
   const entry = state.history?.find((e) => e.txid === selected);
   const title = shown === "details" ? (entry ? kind(entry) : "Payment") : TITLES[shown];
   $("title").replaceChildren(...(title ? [title] : [Object.assign(document.createElement("img"), { src: "icons/icon-32.png", alt: "" }), "Garner"]));
 
   if (!state.hasWallet) return;
-  ({ home: renderHome, receive: renderReceive, send: renderSend, review: renderReview, details: () => renderDetails(entry), bump: renderBump })[shown]?.();
+  ({
+    home: renderHome, receive: renderReceive, send: renderSend, review: renderReview, details: () => renderDetails(entry),
+    bump: renderBump, settings: renderSettings, "servers-screen": renderServers, "add-server": renderAddServer,
+  })[shown]?.();
 }
 
 function renderHome() {
   const b = state.balance;
-  $("spendable").textContent = xsl(b.spendable);
+  $("spendable").textContent = masked(b.spendable);
+  $("balance").setAttribute("aria-label", `${state.hidden ? "Show" : "Hide"} amounts`);
   const other = [];
-  if (b.incoming) other.push(`${xsl(b.incoming)} on its way in`);
-  if (b.outgoing) other.push(`${xsl(b.outgoing)} on its way out`);
-  if (b.immature) other.push(`${xsl(b.immature)} still maturing`);
+  if (b.incoming) other.push(`${masked(b.incoming)} on its way in`);
+  if (b.outgoing) other.push(`${masked(b.outgoing)} on its way out`);
+  if (b.immature) other.push(`${masked(b.immature)} still maturing`);
   $("other").textContent = other.join(", ");
 
   let status;
@@ -156,6 +181,7 @@ function renderHome() {
     status = `Up to block ${count(state.tip)}${agreed}.`;
   }
   if (state.problem) status += ` ${state.problem}`;
+  for (const warning of state.warnings) status += ` ${warning}`;
   $("status").textContent = status;
 
   $("history").classList.toggle("empty", !state.history.length);
@@ -176,7 +202,7 @@ function renderHome() {
     if (entry.height === null) detail.className = "waiting";
     left.append(name, detail);
     const amount = document.createElement("span");
-    amount.textContent = (entry.net < 0 ? "-" : "+") + xsl(Math.abs(entry.net));
+    amount.textContent = (entry.net < 0 ? "-" : "+") + masked(Math.abs(entry.net));
     amount.className = entry.height === null ? "waiting" : entry.net < 0 ? "out" : "in";
     open.append(left, amount);
     open.addEventListener("click", () => go("details", { selected: entry.txid }));
@@ -186,7 +212,32 @@ function renderHome() {
 }
 
 function renderReceive() {
+  if ($("address").textContent === state.address) return;
   $("address").textContent = state.address;
+  $("qr").replaceChildren(qr(state.address));
+}
+
+// Dark squares on light, as scanners expect, drawn as one SVG path.
+function qr(text) {
+  const code = qrcode(0, "M");
+  code.addData(text);
+  code.make();
+  const size = code.getModuleCount();
+  const margin = 2;
+  let d = "";
+  for (let row = 0; row < size; row++) {
+    for (let col = 0; col < size; col++) {
+      if (code.isDark(row, col)) d += `M${col + margin} ${row + margin}h1v1h-1z`;
+    }
+  }
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", `0 0 ${size + 2 * margin} ${size + 2 * margin}`);
+  svg.setAttribute("shape-rendering", "crispEdges");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", d);
+  svg.append(path);
+  return svg;
 }
 
 function renderSend() {
@@ -249,6 +300,89 @@ function renderBump() {
   $("bump-extra").textContent = xsl(b.fee - b.oldFee);
 }
 
+function renderSettings() {
+  const n = state.servers.length;
+  $("servers-summary").textContent = n === 1 ? "1 in use. Two or more is safer" : `${n} in use`;
+  $("notify-summary").textContent = state.notify
+    ? "On. Looks every 30 minutes while the popup is closed"
+    : "Off";
+  $("hide-summary").textContent = state.hidden ? "Hidden on the home screen" : "Shown. Click the balance to hide them";
+  $("rescan-confirm").hidden = sure !== "rescan";
+  $("remove-confirm").hidden = sure !== "remove";
+  $("to-rescan").hidden = sure === "rescan";
+  $("to-remove").hidden = sure === "remove";
+  $("version").textContent = `Version ${state.version}, ${state.network}. Built on Electuary.`;
+}
+
+function renderServers() {
+  $("server-list").replaceChildren(...state.servers.map((url) => {
+    const li = document.createElement("li");
+    const text = document.createElement("span");
+    const name = Object.assign(document.createElement("b"), { textContent: host(url) });
+    const what = document.createElement("small");
+    const check = state.checks[url];
+    if (!check || check.checking) {
+      what.textContent = "Checking";
+    } else if (check.problem) {
+      [what.textContent, what.className] = [check.problem, "bad"];
+    } else if (check.agrees === false) {
+      [what.textContent, what.className] = ["Disagrees with this wallet", "bad"];
+    } else {
+      what.textContent = `${check.agrees ? "Agrees" : "Answers"} at block ${count(check.tipHeight)}`;
+      if (check.agrees) what.className = "good";
+    }
+    text.append(name, what);
+    const remove = Object.assign(document.createElement("button"), {
+      className: "icon", textContent: "✕", title: `Remove ${host(url)}`,
+    });
+    remove.setAttribute("aria-label", `Remove ${host(url)}`);
+    remove.addEventListener("click", () => ask("removeServer", { url }).catch(() => {}));
+    li.append(text, remove);
+    return li;
+  }));
+}
+
+function renderAddServer() {
+  const typed = $("new-server").value.trim();
+  const result = found?.url === typed ? found : null;
+  const good = result?.found && result.found.agrees !== false;
+  $("check-server").hidden = good;
+  $("add-it").hidden = !good;
+  $("server-found").hidden = !result?.found;
+  if (result?.found) {
+    const lines = [`It answers, at block ${count(result.found.tipHeight)}`, "It's on the right network"];
+    if (result.found.agrees) lines.push("It agrees with your wallet");
+    $("server-found").replaceChildren(...lines.map((text) => Object.assign(document.createElement("p"), { className: "passed", textContent: text })));
+    if (result.found.agrees === false) {
+      $("server-found").append(Object.assign(document.createElement("p"), {
+        className: "error",
+        textContent: "It disagrees with your wallet about the chain. One of your servers is wrong, so don't add it unless you're sure it isn't this one.",
+      }));
+    }
+  }
+  $("listed-block").hidden = !listed?.length;
+  $("listed").replaceChildren(...(listed ?? []).map((server) => {
+    const li = document.createElement("li");
+    const text = document.createElement("span");
+    text.append(
+      Object.assign(document.createElement("b"), { textContent: host(server.url) }),
+      Object.assign(document.createElement("small"), { textContent: `Run by ${server.operator}` }),
+    );
+    li.append(text);
+    if (state.servers.includes(server.url)) {
+      li.append(Object.assign(document.createElement("small"), { textContent: "Added" }));
+    } else {
+      const use = Object.assign(document.createElement("button"), { className: "quiet small", textContent: "Use" });
+      use.addEventListener("click", () => {
+        $("new-server").value = server.url;
+        checkServer().catch(() => {});
+      });
+      li.append(use);
+    }
+    return li;
+  }));
+}
+
 // Setting up.
 const defaultServers = {
   mainnet: "https://node1.electuary.xyz\nhttps://electuary.ruxit.tech",
@@ -294,8 +428,9 @@ $("back").addEventListener("click", async () => {
   const from = screen;
   // Going back from a review drops what was signed.
   if (from === "review" || from === "bump") await ask("cancel").catch(() => {});
-  go({ review: "send", bump: "details" }[from] ?? "home");
+  go(PARENTS[from] ?? "home");
 });
+$("to-settings").addEventListener("click", () => go("settings"));
 $("to-receive").addEventListener("click", () => go("receive"));
 $("to-send").addEventListener("click", () => withKeys("send", "Unlock the wallet to send."));
 button("unlock", async () => {
@@ -373,8 +508,75 @@ button("send-again", async () => {
 // Home.
 button("sync", () => ask("sync"));
 button("lock", () => ask("lock"));
+button("balance", () => ask("hide", { on: !state.hidden }));
+
+// Settings.
+function confirming(which) {
+  sure = which;
+  render();
+}
+$("to-rescan").addEventListener("click", () => confirming("rescan"));
+$("cancel-rescan").addEventListener("click", () => confirming(null));
+button("rescan", async () => {
+  await ask("rescan");
+  go("home", { notice: "Checking every block again." });
+});
+$("to-remove").addEventListener("click", () => confirming("remove"));
+$("cancel-remove").addEventListener("click", () => confirming(null));
 button("remove", async () => {
-  if (confirm("Remove this wallet? Only your 24 words can bring it back. Make sure you have them.")) await ask("remove");
+  await ask("remove");
+  go("home");
+});
+button("notify", () => ask("notify", { on: !state.notify }));
+button("hide", () => ask("hide", { on: !state.hidden }));
+
+// The phrase, shown again.
+function hidePhrase() {
+  $("phrase-words").textContent = "";
+  $("phrase-words").hidden = true;
+  $("phrase-ask").hidden = false;
+  $("phrase-password").value = "";
+}
+$("to-phrase").addEventListener("click", () => go("phrase-screen"));
+button("show-phrase", async () => {
+  const { phrase } = await ask("phrase", { password: $("phrase-password").value });
+  $("phrase-password").value = "";
+  $("phrase-ask").hidden = true;
+  $("phrase-words").textContent = phrase;
+  $("phrase-words").hidden = false;
+});
+
+// Servers.
+$("to-servers").addEventListener("click", () => {
+  go("servers-screen");
+  ask("checkAll").catch(() => {});
+});
+$("to-add-server").addEventListener("click", async () => {
+  $("new-server").value = "";
+  found = null;
+  go("add-server");
+  listed ??= await ask("listed").catch(() => null);
+  render();
+});
+async function checkServer() {
+  const url = $("new-server").value.trim();
+  say();
+  $("check-server").textContent = "Checking";
+  $("check-server").disabled = true;
+  try {
+    found = { url, found: await ask("check", { url }) };
+  } finally {
+    $("check-server").textContent = "Check it";
+    $("check-server").disabled = false;
+    render();
+  }
+}
+$("new-server").addEventListener("input", () => render());
+button("check-server", checkServer);
+button("add-it", async () => {
+  await ask("addServer", { url: $("new-server").value });
+  go("servers-screen", { notice: "Added." });
+  ask("checkAll").catch(() => {});
 });
 
 api.runtime.onMessage.addListener((message) => {
