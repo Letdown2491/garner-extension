@@ -111,7 +111,7 @@
     <p id="link-message" class="note"></p>
   </div>
   <label class="field"><span id="amount-label">Amount in XSL</span>
-    <input id="amount" inputmode="decimal" placeholder="0" autocomplete="off">
+    <input id="amount" inputmode="decimal" placeholder="0" autocomplete="off" maxlength="40">
   </label>
   <p id="too-small" class="hint" hidden></p>
   <p class="note" id="to-spend"></p>
@@ -178,7 +178,6 @@
     <li><button id="to-phrase" class="setting"><span>Recovery phrase</span><small>Show the 24 words again</small></button></li>
     <li><button id="notify" class="setting"><span>Payment notifications</span><small id="notify-summary"></small></button></li>
     <li><button id="hide" class="setting"><span>Amounts</span><small id="hide-summary"></small></button></li>
-    <li><button id="unit" class="setting"><span>Unit</span><small id="unit-summary"></small></button></li>
     <li>
       <button id="to-rescan" class="setting"><span>Check all blocks again</span><small>If a payment seems to be missing</small></button>
       <div id="rescan-confirm" class="confirm" hidden>

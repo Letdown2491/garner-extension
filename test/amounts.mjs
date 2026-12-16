@@ -2,7 +2,7 @@
 // DenominationTest.kt, with the extension's own ceiling. Run with: node --test test/amounts.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MOST_GRAINS, SMALLEST_PAYMENT, UNITS, format, forInput, parse } from "../extension/amounts.js";
+import { MOST_GRAINS, SMALLEST_PAYMENT, UNITS, format, forInput, parse, read, smallestPayment, withUnit } from "../extension/amounts.js";
 
 const en = "en-US";
 
@@ -55,6 +55,15 @@ test("pays at most what Electuary's JavaScript library holds exactly", () => {
   assert.equal(parse("grains", "9007199254740992", en), null);
   assert.equal(parse("xsl", "90071992.54740991", en), MOST_GRAINS);
   assert.equal(parse("xsl", "90071992.54740992", en), null);
+  assert.equal(read("xsl", "90071992.54740992", en), MOST_GRAINS + 1n, "read still sees it, so Send can say why");
+  assert.equal(read("xsl", "1,000", en), null);
+});
+
+test("names amounts with their unit", () => {
+  assert.equal(withUnit("xsl", 150_000_000n, en), "1.5 XSL");
+  assert.equal(withUnit("grains", 150_000_000n, "de-DE"), "150.000.000 grains");
+  assert.equal(smallestPayment("grains", en), "The smallest payment is 5,000 grains.");
+  assert.equal(smallestPayment("xsl", en), "The smallest payment is 0.00005 XSL.");
 });
 
 test("reads grains as the language groups them", () => {

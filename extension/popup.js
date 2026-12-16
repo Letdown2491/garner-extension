@@ -2,7 +2,7 @@
 // as Garner for Android does: home, receive, send, review, a payment's details, a higher fee,
 // settings, the phrase, and servers.
 import qrcode from "./vendor/qrcode.mjs";
-import { SMALLEST_PAYMENT, UNITS, format, forInput, parse } from "./amounts.js";
+import { MOST_GRAINS, SMALLEST_PAYMENT, UNITS, format, forInput, parse, read, smallestPayment, withUnit } from "./amounts.js";
 import { isLink } from "./link.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
@@ -34,10 +34,11 @@ let typed = ""; // The To field before a link was pasted, to go back to if the l
 // Every amount is shown in the unit the owner chose, XSL or grains, such as "1.5 XSL".
 const unit = () => UNITS[state.unit];
 const figure = (grains) => format(state.unit, grains, locale);
-const xsl = (grains) => `${figure(grains)} ${unit().label}`;
+const shown = (grains) => withUnit(state.unit, grains, locale);
+const otherLabel = () => UNITS[unit().other].label;
 const count = (n) => n.toLocaleString();
 // Amounts on the home screen, unless they're hidden.
-const masked = (grains) => (state.hidden ? `${unit().mask} ${unit().label}` : xsl(grains));
+const masked = (grains) => (state.hidden ? `${unit().mask} ${unit().label}` : shown(grains));
 const host = (url) => url.replace(/^\w+:\/\//, "");
 
 // Answers can arrive out of order, so only the newest one is shown.
@@ -172,9 +173,11 @@ function renderHome() {
   const big = state.hidden ? unit().mask : figure(b.spendable);
   $("spendable-figure").textContent = big;
   $("spendable-unit").textContent = ` ${unit().label}`;
-  $("spendable").style.fontSize = `${big.length > 16 ? 19 : big.length > 12 ? 25 : big.length > 9 ? 30 : 38}px`;
-  $("balance").setAttribute("aria-label", `Show as ${UNITS[unit().other].label}`);
-  $("balance").title = `Click to show amounts in ${UNITS[unit().other].label}`;
+  const size = [[16, 19], [12, 25], [9, 30]].find(([longer]) => big.length > longer)?.[1] ?? 38;
+  $("spendable").style.fontSize = `${size}px`;
+  // Screen readers hear the balance first, then what clicking it does.
+  $("balance").setAttribute("aria-label", `${big} ${unit().label}. Show as ${otherLabel()}`);
+  $("balance").title = `Click to show amounts in ${otherLabel()}`;
   $("hide-amounts").setAttribute("aria-label", state.hidden ? "Show amounts" : "Hide amounts");
   $("hide-amounts").title = state.hidden ? "Show amounts" : "Hide amounts";
   $("eye-open").hidden = state.hidden;
@@ -273,18 +276,18 @@ function renderSend() {
   $("link-message").textContent = fromLink?.message ?? "";
   $("to-spend").textContent = `${masked(state.balance.spendable)} to spend`;
   $("amount-label").textContent = `Amount in ${unit().label}`;
-  $("amount").inputMode = state.unit === "grains" ? "numeric" : "decimal";
+  $("amount").inputMode = unit().keys;
   $("amount").disabled = sendingAll;
   if (sendingAll) $("amount").value = "Everything";
   $("all").textContent = sendingAll ? "Type an amount" : "Send all";
-  $("switch-unit").textContent = `Show as ${UNITS[unit().other].label}`;
+  $("switch-unit").textContent = `Show as ${otherLabel()}`;
   $("switch-unit").disabled = sendingAll;
   // Nodes won't pass on a smaller payment, so it's caught here rather than after the password.
   // Sending everything can still fall short once the fee is taken, which only preparing it shows.
   const typedGrains = sendingAll ? null : parse(state.unit, $("amount").value, locale);
   const tooSmall = sendingAll ? BigInt(state.balance.spendable) < SMALLEST_PAYMENT : typedGrains !== null && typedGrains < SMALLEST_PAYMENT;
   $("too-small").hidden = !tooSmall;
-  $("too-small").textContent = `The smallest payment is ${xsl(SMALLEST_PAYMENT)}.`;
+  $("too-small").textContent = smallestPayment(state.unit, locale);
   $("prepare").disabled = tooSmall;
 }
 
@@ -292,13 +295,13 @@ function renderSend() {
 function renderReview() {
   const p = state.payment;
   const total = p.amount + p.fee;
-  $("review-amount").textContent = xsl(p.amount);
+  $("review-amount").textContent = shown(p.amount);
   $("review-to").textContent = p.address;
-  $("review-fee").textContent = xsl(p.fee);
-  $("review-total").textContent = xsl(total);
+  $("review-fee").textContent = shown(p.fee);
+  $("review-total").textContent = shown(total);
   const left = state.balance.spendable - total;
   $("review-left-label").hidden = $("review-left").hidden = left < 0 || state.hidden;
-  $("review-left").textContent = xsl(left);
+  $("review-left").textContent = shown(left);
 }
 
 function renderDetails(entry) {
@@ -307,19 +310,19 @@ function renderDetails(entry) {
   $("speed-up").hidden = $("send-again").hidden = true;
   if (!entry) return;
   const sent = entry.net < 0 ? entry.paid.reduce((sum, p) => sum + p.amount, 0) : 0;
-  $("details-amount").textContent = xsl(sent > 0 ? sent : Math.abs(entry.net));
+  $("details-amount").textContent = shown(sent > 0 ? sent : Math.abs(entry.net));
   $("details-to-block").hidden = !entry.paid.length;
   $("details-to-label").textContent = entry.net < 0 ? "To" : "To your address";
   $("details-to").replaceChildren(...entry.paid.flatMap((p) => {
     const address = Object.assign(document.createElement("p"), { className: "data", textContent: p.address });
-    const amount = Object.assign(document.createElement("p"), { className: "note", textContent: xsl(p.amount) });
+    const amount = Object.assign(document.createElement("p"), { className: "note", textContent: shown(p.amount) });
     return entry.paid.length > 1 ? [address, amount] : [address];
   }));
   const lines = $("details-lines");
   lines.replaceChildren();
   if (entry.net < 0 && entry.fee !== null) {
-    line(lines, "Fee", xsl(entry.fee));
-    if (sent > 0) line(lines, "Total", xsl(sent + entry.fee), true);
+    line(lines, "Fee", shown(entry.fee));
+    if (sent > 0) line(lines, "Total", shown(sent + entry.fee), true);
   }
   if (entry.height === null) {
     line(lines, "Status", state.unsure.includes(entry.txid) ? "May not have gone out" : "Waiting for a block");
@@ -336,9 +339,9 @@ function renderDetails(entry) {
 
 function renderBump() {
   const b = state.bump;
-  $("bump-old").textContent = xsl(b.oldFee);
-  $("bump-new").textContent = xsl(b.fee);
-  $("bump-extra").textContent = xsl(b.fee - b.oldFee);
+  $("bump-old").textContent = shown(b.oldFee);
+  $("bump-new").textContent = shown(b.fee);
+  $("bump-extra").textContent = shown(b.fee - b.oldFee);
 }
 
 function renderSettings() {
@@ -348,7 +351,6 @@ function renderSettings() {
     ? "On. Looks every 30 minutes while the popup is closed"
     : "Off";
   $("hide-summary").textContent = state.hidden ? "Hidden. The eye beside Settings shows them" : "Shown. The eye beside Settings hides them";
-  $("unit-summary").textContent = `In ${unit().label}. Click the balance to switch`;
   $("rescan-confirm").hidden = sure !== "rescan";
   $("remove-confirm").hidden = sure !== "remove";
   $("to-rescan").hidden = sure === "rescan";
@@ -525,9 +527,13 @@ $("all").addEventListener("click", () => {
 $("amount").addEventListener("input", () => render());
 button("prepare", async () => {
   const fee = document.querySelector('input[name="fee"]:checked').value;
-  const grains = sendingAll ? null : parse(state.unit, $("amount").value, locale);
+  const grains = sendingAll ? null : read(state.unit, $("amount").value, locale);
   if (!sendingAll && grains === null) {
-    say(`Enter an amount in ${unit().label}, such as ${state.unit === "grains" ? format("grains", 150_000_000n, locale) : "1.5"}.`);
+    say(`Enter an amount in ${unit().label}, such as ${unit().example(locale)}.`);
+    return;
+  }
+  if (grains > MOST_GRAINS) {
+    say("That's more than any wallet can pay.");
     return;
   }
   await ask("prepare", { address: $("to").value.replace(/\s/g, ""), grains: grains?.toString(), all: sendingAll, fee });
@@ -538,9 +544,16 @@ button("prepare", async () => {
 // amount is cleared, since "1.5" refused as grains would otherwise turn into 1.5 XSL.
 async function switchUnit() {
   const next = unit().other;
-  const typedGrains = sendingAll ? null : parse(state.unit, $("amount").value, locale);
-  await ask("unit", { unit: next });
+  const before = $("amount").value;
+  const typedGrains = sendingAll ? null : parse(state.unit, before, locale);
+  // Converted first, so the new unit never shows beside the old unit's figure.
   if (!sendingAll) $("amount").value = typedGrains === null ? "" : forInput(next, typedGrains, locale);
+  try {
+    await ask("unit", { unit: next });
+  } catch (error) {
+    if (!sendingAll) $("amount").value = before;
+    throw error;
+  }
   render();
 }
 button("switch-unit", switchUnit);
@@ -614,7 +627,6 @@ button("remove", async () => {
 });
 button("notify", () => ask("notify", { on: !state.notify }));
 button("hide", () => ask("hide", { on: !state.hidden }));
-button("unit", switchUnit);
 
 // The phrase, shown again.
 function hidePhrase() {

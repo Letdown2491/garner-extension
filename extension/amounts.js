@@ -14,8 +14,8 @@ export const SMALLEST_PAYMENT = 5_000n;
 export const MOST_GRAINS = BigInt(Number.MAX_SAFE_INTEGER);
 
 export const UNITS = {
-  xsl: { label: "XSL", mask: "**.****", other: "grains" },
-  grains: { label: "grains", mask: "***,***", other: "xsl" },
+  xsl: { label: "XSL", mask: "**.****", other: "grains", keys: "decimal", example: () => "1.5" },
+  grains: { label: "grains", mask: "***,***", other: "xsl", keys: "numeric", example: (locale) => format("grains", 150_000_000n, locale) },
 };
 
 /** Ways people group thousands. A full stop only counts where the language groups with one. */
@@ -30,6 +30,12 @@ export function format(unit, grains, locale) {
   return fraction ? `${whole}.${fraction}` : `${whole}`;
 }
 
+/** An amount with its unit, such as "1.5 XSL" or "150,000,000 grains". */
+export const withUnit = (unit, grains, locale) => `${format(unit, grains, locale)} ${UNITS[unit].label}`;
+
+/** Why a payment is too small to send, in the unit being shown. */
+export const smallestPayment = (unit, locale) => `The smallest payment is ${withUnit(unit, SMALLEST_PAYMENT, locale)}.`;
+
 /** For an amount field, which takes no separators. */
 export function forInput(unit, grains, locale) {
   return unit === "xsl" ? format(unit, grains, locale) : BigInt(grains).toString();
@@ -37,9 +43,15 @@ export function forInput(unit, grains, locale) {
 
 /** Typed text as grains, or null if it isn't an amount Garner can pay. */
 export function parse(unit, text, locale) {
+  const grains = read(unit, text, locale);
+  return grains !== null && grains <= MOST_GRAINS ? grains : null;
+}
+
+/** Typed text as grains, however many, or null if it isn't an amount at all. */
+export function read(unit, text, locale) {
   const typed = asciiDigits(text.trim());
   const grains = unit === "xsl" ? xslAsGrains(typed, locale) : wholeGrains(typed, locale);
-  return grains !== null && grains > 0n && grains <= MOST_GRAINS ? grains : null;
+  return grains !== null && grains > 0n ? grains : null;
 }
 
 /** `text` with digits from any script, such as Arabic-Indic, written as 0 to 9. */

@@ -6,7 +6,7 @@ import init, {
   Wallet, HttpServer, newPhrase, newWalletBirthday, encryptPhrase, decryptPhrase, feeRates, checkAddress,
 } from "./pkg/electuary.js";
 import { parseLink } from "./link.js";
-import { MOST_GRAINS, SMALLEST_PAYMENT, UNITS, format } from "./amounts.js";
+import { MOST_GRAINS, SMALLEST_PAYMENT, UNITS, smallestPayment, withUnit } from "./amounts.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
 const DEFAULTS = {
@@ -57,6 +57,7 @@ function load() {
     await ready;
     const stored = await api.storage.local.get(["saved", "settings", "unsure", "synced"]);
     settings = { ...DEFAULTS, ...stored.settings };
+    if (!Object.hasOwn(UNITS, settings.unit)) settings.unit = DEFAULTS.unit;
     unsure = stored.unsure ?? [];
     synced = stored.synced ?? false;
     if (stored.saved) wallet = Wallet.openLocked(fromBase64(stored.saved));
@@ -73,7 +74,7 @@ const connect = (url, network = settings.network) => new HttpServer(url, network
 const servers = () => settings.servers.map((url) => connect(url));
 const random = (low, high) => low + Math.random() * (high - low);
 // An amount in the unit the owner chose, such as "1.5 XSL" or "150,000,000 grains".
-const amount = (grains) => `${format(settings.unit, grains, navigator.language)} ${UNITS[settings.unit].label}`;
+const amount = (grains) => withUnit(settings.unit, grains, navigator.language);
 
 // Tell an open popup to refresh, at most a few times a second.
 let telling = null;
@@ -262,7 +263,7 @@ async function rate(fee) {
 // pass on a payment below the smallest, so it's refused here, before anything is signed.
 async function prepare({ address, grains, all, fee }) {
   checkAddress(address, settings.network);
-  const smallest = `The smallest payment is ${amount(SMALLEST_PAYMENT)}.`;
+  const smallest = smallestPayment(settings.unit, navigator.language);
   let howMuch = { kind: "all" };
   if (all) {
     if (BigInt(wallet.balance().spendable) < SMALLEST_PAYMENT) throw new Error(smallest);
@@ -562,7 +563,7 @@ const actions = {
   rescan,
   hide: ({ on }) => choose({ hidden: !!on }),
   notify: ({ on }) => choose({ notify: !!on }),
-  unit: ({ unit }) => choose({ unit: unit in UNITS ? unit : "xsl" }),
+  unit: ({ unit }) => choose({ unit: Object.hasOwn(UNITS, unit) ? unit : DEFAULTS.unit }),
   check,
   checkAll,
   addServer,

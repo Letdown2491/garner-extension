@@ -128,6 +128,9 @@ try {
   await page.fill("#amount", "1,000");
   await page.click("#prepare");
   assert.match(await page.textContent("#error"), /Enter an amount in XSL/);
+  await page.fill("#amount", "100000000");
+  await page.click("#prepare");
+  assert.match(await page.textContent("#error"), /more than any wallet can pay/);
   done("Send switches units, converting what's typed, warns below the smallest payment, and never reads 1,000 as 1 XSL");
 
   await page.fill("#to", address);
