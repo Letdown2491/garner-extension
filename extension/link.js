@@ -2,6 +2,7 @@
 // (RFC 8905), which Nostr apps such as Satori use for "Open in wallet". The same rules as Garner
 // for Android's PaymentLink.kt, so a link means the same in both. A link only fills in a payment:
 // its label and message come from whoever made it, so they're only ever shown as its own words.
+// `legacy` marks an address in the old hex form, which says nothing about its network.
 
 /** Why a payment link can't be used, in words to show. */
 export class BadLink extends Error {}
@@ -10,16 +11,20 @@ const MOST = 2n ** 64n - 1n;
 const KEY = /^[A-Za-z0-9-]+$/;
 const KNOWN = new Set(["amount", "label", "message", "receiver-name"]);
 const AMOUNT = /^(?:\d+(?:\.\d{1,8})?|\.\d{1,8})$/;
+const LEGACY = /^xsl[12]:[0-9a-fA-F]{64}$/;
+
+/** Whether `text` is a link Garner reads, good or bad, rather than a bare address or anything else. */
+export const isLink = (text) => /^(?:payto|scruple):/i.test(text.trim());
 
 /**
- * The link in `text`, as { address, grains, label, message }, or null if it isn't a link at all,
+ * The link in `text`, as { address, grains, label, message, legacy }, or null if it isn't a link at all,
  * such as a bare address. `grains` is a BigInt, or null if the link names no amount. Throws a
  * BadLink if it's a link that can't be used.
  */
 export function parseLink(text) {
+  if (!isLink(text)) return null;
   const link = text.trim();
   const payto = /^payto:/i.test(link);
-  if (!payto && !/^scruple:/i.test(link)) return null;
   if (link.length > 2048) throw new BadLink("This link is too long to be a payment.");
 
   const rest = after(before(link, "#"), ":");
@@ -33,7 +38,10 @@ export function parseLink(text) {
   }
   const address = decode(before(target, "?"));
   if (!address) throw new BadLink("This link has no address in it.");
-  if (address.includes(":")) throw new BadLink("This link uses an old kind of address. Ask for a new one.");
+  // The SIP keeps old hex addresses out of scruple: links. Nostr apps such as Satori still publish
+  // them as payment targets, so payto links may carry one.
+  const legacy = payto && LEGACY.test(address);
+  if (address.includes(":") && !legacy) throw new BadLink("This link uses an old kind of address. Ask for a new one.");
 
   const query = target.includes("?") ? after(target, "?") : "";
   const fields = readFields(query);
@@ -44,6 +52,7 @@ export function parseLink(text) {
     grains: fields.has("amount") ? amount(fields.get("amount"), payto) : null,
     label: label === undefined ? null : clean(label, 80),
     message: message === undefined ? null : clean(message, 120),
+    legacy,
   };
 }
 
@@ -52,13 +61,6 @@ export function toGrains(text) {
   if (!AMOUNT.test(text)) return null;
   const [whole, fraction = ""] = text.split(".");
   return BigInt(whole || "0") * 100_000_000n + BigInt(fraction.padEnd(8, "0"));
-}
-
-/** Grains as XSL, with no more digits than it needs. */
-export function fromGrains(grains) {
-  const whole = grains / 100_000_000n;
-  const fraction = (grains % 100_000_000n).toString().padStart(8, "0").replace(/0+$/, "");
-  return fraction ? `${whole}.${fraction}` : `${whole}`;
 }
 
 const before = (text, mark) => (text.includes(mark) ? text.slice(0, text.indexOf(mark)) : text);

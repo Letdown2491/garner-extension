@@ -2,10 +2,10 @@
 // cases as Garner for Android's PaymentLinkTest.kt. Run with: node --test test/links.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BadLink, clean, fromGrains, parseLink, toGrains } from "../extension/link.js";
+import { BadLink, clean, isLink, parseLink, toGrains } from "../extension/link.js";
 
 const main = "xsl1pqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0saglnse";
-const link = (address, grains = null, label = null, message = null) => ({ address, grains, label, message });
+const link = (address, grains = null, label = null, message = null, legacy = false) => ({ address, grains, label, message, legacy });
 const bad = (text) => assert.throws(() => parseLink(text), BadLink, text);
 
 test("bare addresses and other text aren't links", () => {
@@ -63,6 +63,21 @@ test("reads payto links", () => {
   assert.equal(parseLink(`PAYTO://SCRUPLE/${main}?amount=xsl:1.5`).grains, 150_000_000n);
   bad("payto://bitcoin/bc1qexample");
   bad(`payto://scruple/${main}?amount=EUR:1`);
+  const hex = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+  assert.deepEqual(parseLink(`payto://scruple/xsl1%3A${hex}`), link(`xsl1:${hex}`, null, null, null, true));
+  assert.deepEqual(parseLink(`payto://scruple/xsl2:${hex}`), link(`xsl2:${hex}`, null, null, null, true));
+  bad(`payto://scruple/xsl3:${hex}`);
+  bad(`payto://scruple/xsl1:${hex.slice(0, -2)}`);
+  bad(`payto://scruple/xsl1:${hex.slice(0, -2)}zz`);
+  bad(`scruple:xsl1:${hex}`);
+});
+
+test("tells links from other text", () => {
+  assert.ok(isLink("scruple:xsl1pexample"));
+  assert.ok(isLink("  PAYTO://SCRUPLE/xsl1pexample"));
+  assert.ok(isLink("scruple:"));
+  assert.ok(!isLink("xsl1pexample"));
+  assert.ok(!isLink("https://example.com/scruple:xsl1p"));
 });
 
 test("cleans text for showing", () => {
@@ -74,7 +89,4 @@ test("cleans text for showing", () => {
 test("converts amounts exactly", () => {
   assert.equal(toGrains("0.29"), 29_000_000n);
   assert.equal(toGrains("1e3"), null);
-  assert.equal(fromGrains(150_000_000n), "1.5");
-  assert.equal(fromGrains(2n ** 64n - 1n), "184467440737.09551615");
-  assert.equal(fromGrains(1n), "0.00000001");
 });

@@ -5,14 +5,15 @@
 import init, {
   Wallet, HttpServer, newPhrase, newWalletBirthday, encryptPhrase, decryptPhrase, feeRates, checkAddress,
 } from "./pkg/electuary.js";
-import { parseLink, toGrains, fromGrains } from "./link.js";
+import { parseLink } from "./link.js";
+import { MOST_GRAINS, SMALLEST_PAYMENT, UNITS, format } from "./amounts.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
-const GRAINS = 100_000_000;
 const DEFAULTS = {
   network: "mainnet",
   servers: ["https://node1.electuary.xyz", "https://electuary.ruxit.tech"],
   hidden: false, // Keep amounts off the home screen and out of notifications.
+  unit: "xsl", // Or "grains", for every amount shown and typed.
   notify: true,
 };
 // The largest message an honest server sends on its stream is far smaller.
@@ -71,7 +72,8 @@ async function save() {
 const connect = (url, network = settings.network) => new HttpServer(url, network === "devnet");
 const servers = () => settings.servers.map((url) => connect(url));
 const random = (low, high) => low + Math.random() * (high - low);
-const xsl = (grains) => `${(grains / GRAINS).toLocaleString(undefined, { maximumFractionDigits: 8 })} XSL`;
+// An amount in the unit the owner chose, such as "1.5 XSL" or "150,000,000 grains".
+const amount = (grains) => `${format(settings.unit, grains, navigator.language)} ${UNITS[settings.unit].label}`;
 
 // Tell an open popup to refresh, at most a few times a second.
 let telling = null;
@@ -139,7 +141,7 @@ function tell(received) {
     type: "basic",
     iconUrl: api.runtime.getURL("icons/icon-128.png"),
     title: confirmed ? "Payment received" : "Payment on its way",
-    message: settings.hidden ? "Open Garner to see it." : xsl(grains),
+    message: settings.hidden ? "Open Garner to see it." : amount(grains),
   }).catch(() => {});
 }
 
@@ -164,6 +166,7 @@ function state() {
     version,
     servers: settings.servers,
     hidden: settings.hidden,
+    unit: settings.unit,
     notify: settings.notify,
     checks,
     locked: wallet.isLocked(),
@@ -255,14 +258,20 @@ async function rate(fee) {
   return { low: rates.minimum, normal: rates.normal, priority: rates.priority }[fee] ?? rates.normal;
 }
 
-async function prepare({ address, amount, all, fee }) {
+// `grains` comes from the popup as a string of digits, read in the unit the owner chose. Nodes won't
+// pass on a payment below the smallest, so it's refused here, before anything is signed.
+async function prepare({ address, grains, all, fee }) {
   checkAddress(address, settings.network);
+  const smallest = `The smallest payment is ${amount(SMALLEST_PAYMENT)}.`;
   let howMuch = { kind: "all" };
-  if (!all) {
-    const grains = toGrains(String(amount).trim());
-    if (!grains) throw new Error("Enter an amount, such as 1.5.");
-    if (grains > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("That's more than can be sent.");
-    howMuch = { kind: "exact", grains: Number(grains) };
+  if (all) {
+    if (BigInt(wallet.balance().spendable) < SMALLEST_PAYMENT) throw new Error(smallest);
+  } else {
+    const exact = /^\d+$/.test(grains ?? "") ? BigInt(grains) : 0n;
+    if (!exact) throw new Error("Enter an amount.");
+    if (exact < SMALLEST_PAYMENT) throw new Error(smallest);
+    if (exact > MOST_GRAINS) throw new Error("That's more than any wallet can pay.");
+    howMuch = { kind: "exact", grains: Number(exact) };
   }
   const feeRate = await rate(fee);
   await stopSync();
@@ -275,8 +284,14 @@ async function prepare({ address, amount, all, fee }) {
 function readLink({ text }) {
   const link = parseLink(text);
   if (!link) return null;
+  if (link.grains !== null && link.grains > MOST_GRAINS) throw new Error("The amount in this link is more than any wallet can pay.");
+  // The old hex form names no network, and checkAddress would read it as this wallet's.
+  if (link.legacy && settings.network !== "mainnet") {
+    throw new Error("This link uses an old kind of address, which Garner only accepts on mainnet.");
+  }
   let address;
   try {
+    // checkAddress turns an old hex address into the usual form, which is what gets shown.
     ({ address } = checkAddress(link.address, settings.network));
   } catch {
     const prefixes = { xsl1: "mainnet", txsl1: "testnet", dxsl1: "devnet" };
@@ -287,7 +302,7 @@ function readLink({ text }) {
   }
   return {
     address,
-    amount: link.grains === null ? "" : fromGrains(link.grains),
+    grains: link.grains === null ? null : link.grains.toString(), // Messages carry no BigInts.
     label: link.label,
     message: link.message,
   };
@@ -547,6 +562,7 @@ const actions = {
   rescan,
   hide: ({ on }) => choose({ hidden: !!on }),
   notify: ({ on }) => choose({ notify: !!on }),
+  unit: ({ unit }) => choose({ unit: unit in UNITS ? unit : "xsl" }),
   check,
   checkAll,
   addServer,

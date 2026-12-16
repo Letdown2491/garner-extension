@@ -38,6 +38,7 @@ const state = {
   version: JSON.parse(await readFile(path.join(ext, "manifest.json"), "utf8")).version,
   servers,
   hidden: false,
+  unit: "xsl",
   notify: true,
   checks: Object.fromEntries(servers.map((url) => [url, { tipHeight: tip, agrees: true }])),
   locked: true,

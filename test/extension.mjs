@@ -1,5 +1,5 @@
 // Drives Garner in headless Chromium against the public mainnet servers: making a wallet, syncing,
-// the address and its QR code, hiding amounts, locking and unlocking, a payment it can't afford,
+// the address and its QR code, hiding amounts, XSL and grains, locking and unlocking, a payment it can't afford,
 // payment links pasted into Send, relocking when the popup closes, coming back after Chrome stops the background script, the
 // phrase shown again, checking and changing servers, checking all blocks again, and removing the
 // wallet. It needs the network. Run ./build.sh first, then: npm test
@@ -65,11 +65,15 @@ try {
   await page.click("#back");
   done(`it syncs with both servers agreeing, in ${((Date.now() - start) / 1000).toFixed(1)} s`);
 
-  await page.click("#balance");
+  await page.click("#hide-amounts");
   await page.waitForFunction(() => document.getElementById("spendable").textContent === "**.**** XSL");
   await page.click("#balance");
+  await page.waitForFunction(() => document.getElementById("spendable").textContent === "***,*** grains");
+  await page.click("#hide-amounts");
+  await page.waitForFunction(() => document.getElementById("spendable").textContent === "0 grains");
+  await page.click("#balance");
   await page.waitForFunction(() => document.getElementById("spendable").textContent === "0 XSL");
-  done("clicking the balance hides and shows amounts");
+  done("the eye hides and shows amounts, and clicking the balance switches between XSL and grains");
 
   assert.ok(!(await locked(page)), "a new wallet starts unlocked");
   await page.click("#lock");
@@ -100,7 +104,31 @@ try {
   await page.waitForSelector(shown("from-link"));
   await page.fill("#to", address);
   assert.ok(!(await page.isVisible("#from-link")), "typing over a link drops what it said");
-  done("payment links fill in the address and amount, show the payee as the link's words, and refuse another network's");
+  const hex = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f";
+  await page.fill("#to", `payto://scruple/xsl1:${hex}`);
+  await page.waitForFunction(() => document.getElementById("to").value === "xsl1pqqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0saglnse");
+  await page.fill("#to", `payto://scruple/${address}?amount=XSL:100000000`);
+  await page.waitForSelector(shown("error"));
+  assert.match(await page.textContent("#error"), /more than any wallet can pay/);
+  done("payment links fill in the address and amount, show the payee as the link's words, take old hex addresses, and refuse another network's");
+
+  await page.fill("#amount", "1.5");
+  await page.click("#switch-unit");
+  await page.waitForFunction(() => document.getElementById("amount").value === "150000000");
+  assert.equal(await page.textContent("#amount-label"), "Amount in grains");
+  assert.match(await page.textContent("#to-spend"), /^0 grains to spend$/);
+  await page.fill("#amount", "1,000");
+  assert.ok(await page.isVisible("#too-small"));
+  assert.equal(await page.textContent("#too-small"), "The smallest payment is 5,000 grains.");
+  assert.ok(await page.isDisabled("#prepare"));
+  await page.fill("#amount", "1.5");
+  await page.click("#switch-unit");
+  await page.waitForFunction(() => document.getElementById("amount").value === "");
+  assert.equal(await page.textContent("#amount-label"), "Amount in XSL");
+  await page.fill("#amount", "1,000");
+  await page.click("#prepare");
+  assert.match(await page.textContent("#error"), /Enter an amount in XSL/);
+  done("Send switches units, converting what's typed, warns below the smallest payment, and never reads 1,000 as 1 XSL");
 
   await page.fill("#to", address);
   await page.fill("#amount", "1");

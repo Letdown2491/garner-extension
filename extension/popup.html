@@ -10,6 +10,10 @@
   <button id="back" class="back" hidden aria-label="Back">←</button>
   <strong id="title"><img src="icons/icon-32.png" alt="">Garner</strong>
   <span id="network"></span>
+  <button id="hide-amounts" class="icon" hidden aria-label="Hide amounts" title="Hide amounts">
+    <svg id="eye-open" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+    <svg id="eye-shut" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" hidden><path fill="none" stroke="currentColor" stroke-width="1.8" d="M3 3l18 18M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7a10 10 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+  </button>
   <button id="to-settings" class="icon" hidden aria-label="Settings" title="Settings">
     <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Zm7.4-3.2c0-.5 0-1-.1-1.4l2-1.6-2-3.4-2.4.9a7.4 7.4 0 0 0-2.4-1.4L14 2.6h-4l-.5 2.5a7.4 7.4 0 0 0-2.4 1.4l-2.4-.9-2 3.4 2 1.6a7.6 7.6 0 0 0 0 2.8l-2 1.6 2 3.4 2.4-.9c.7.6 1.5 1.1 2.4 1.4l.5 2.5h4l.5-2.5c.9-.3 1.7-.8 2.4-1.4l2.4.9 2-3.4-2-1.6c.1-.4.1-.9.1-1.4Z"/></svg>
   </button>
@@ -58,8 +62,8 @@
 </section>
 
 <section id="home" hidden>
-  <button id="balance" class="balance" title="Click to hide or show amounts">
-    <span id="spendable"></span>
+  <button id="balance" class="balance">
+    <span id="spendable"><span id="spendable-figure"></span><span id="spendable-unit" class="unit"></span></span>
     <span id="other"></span>
   </button>
   <div class="row">
@@ -106,11 +110,13 @@
     <p id="link-label"></p>
     <p id="link-message" class="note"></p>
   </div>
-  <label class="field">Amount in XSL
-    <input id="amount" inputmode="decimal" placeholder="0">
+  <label class="field"><span id="amount-label">Amount in XSL</span>
+    <input id="amount" inputmode="decimal" placeholder="0" autocomplete="off">
   </label>
-  <div class="spread">
-    <span class="note" id="to-spend"></span>
+  <p id="too-small" class="hint" hidden></p>
+  <p class="note" id="to-spend"></p>
+  <div class="row tight">
+    <button id="switch-unit" class="quiet small">Show as grains</button>
     <button id="all" class="quiet small">Send all</button>
   </div>
   <span class="label fee-label" id="fee-label">Fee</span>
@@ -172,6 +178,7 @@
     <li><button id="to-phrase" class="setting"><span>Recovery phrase</span><small>Show the 24 words again</small></button></li>
     <li><button id="notify" class="setting"><span>Payment notifications</span><small id="notify-summary"></small></button></li>
     <li><button id="hide" class="setting"><span>Amounts</span><small id="hide-summary"></small></button></li>
+    <li><button id="unit" class="setting"><span>Unit</span><small id="unit-summary"></small></button></li>
     <li>
       <button id="to-rescan" class="setting"><span>Check all blocks again</span><small>If a payment seems to be missing</small></button>
       <div id="rescan-confirm" class="confirm" hidden>

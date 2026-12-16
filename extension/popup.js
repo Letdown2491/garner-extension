@@ -2,9 +2,11 @@
 // as Garner for Android does: home, receive, send, review, a payment's details, a higher fee,
 // settings, the phrase, and servers.
 import qrcode from "./vendor/qrcode.mjs";
+import { SMALLEST_PAYMENT, UNITS, format, forInput, parse } from "./amounts.js";
+import { isLink } from "./link.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
-const GRAINS = 100_000_000;
+const locale = navigator.language;
 const $ = (id) => document.getElementById(id);
 const SCREENS = [
   "setup", "backup", "home", "receive", "unlock-form", "send", "review", "details", "bump",
@@ -29,10 +31,13 @@ let listed = null; // The servers on electuary.xyz, once fetched.
 let fromLink = null; // What a pasted payment link said about who's being paid.
 let typed = ""; // The To field before a link was pasted, to go back to if the link is bad.
 
-const xsl = (grains) => `${(grains / GRAINS).toLocaleString(undefined, { maximumFractionDigits: 8 })} XSL`;
+// Every amount is shown in the unit the owner chose, XSL or grains, such as "1.5 XSL".
+const unit = () => UNITS[state.unit];
+const figure = (grains) => format(state.unit, grains, locale);
+const xsl = (grains) => `${figure(grains)} ${unit().label}`;
 const count = (n) => n.toLocaleString();
 // Amounts on the home screen, unless they're hidden.
-const masked = (grains) => (state.hidden ? "**.**** XSL" : xsl(grains));
+const masked = (grains) => (state.hidden ? `${unit().mask} ${unit().label}` : xsl(grains));
 const host = (url) => url.replace(/^\w+:\/\//, "");
 
 // Answers can arrive out of order, so only the newest one is shown.
@@ -149,7 +154,7 @@ function render() {
 
   const home = shown === "home" || shown === "setup";
   $("back").hidden = home || shown === "backup";
-  $("to-settings").hidden = shown !== "home";
+  $("to-settings").hidden = $("hide-amounts").hidden = shown !== "home";
   const entry = state.history?.find((e) => e.txid === selected);
   const title = shown === "details" ? (entry ? kind(entry) : "Payment") : TITLES[shown];
   $("title").replaceChildren(...(title ? [title] : [Object.assign(document.createElement("img"), { src: "icons/icon-32.png", alt: "" }), "Garner"]));
@@ -163,8 +168,17 @@ function render() {
 
 function renderHome() {
   const b = state.balance;
-  $("spendable").textContent = masked(b.spendable);
-  $("balance").setAttribute("aria-label", `${state.hidden ? "Show" : "Hide"} amounts`);
+  // The figure gets smaller as it gets longer, so it stays on one line.
+  const big = state.hidden ? unit().mask : figure(b.spendable);
+  $("spendable-figure").textContent = big;
+  $("spendable-unit").textContent = ` ${unit().label}`;
+  $("spendable").style.fontSize = `${big.length > 16 ? 19 : big.length > 12 ? 25 : big.length > 9 ? 30 : 38}px`;
+  $("balance").setAttribute("aria-label", `Show as ${UNITS[unit().other].label}`);
+  $("balance").title = `Click to show amounts in ${UNITS[unit().other].label}`;
+  $("hide-amounts").setAttribute("aria-label", state.hidden ? "Show amounts" : "Hide amounts");
+  $("hide-amounts").title = state.hidden ? "Show amounts" : "Hide amounts";
+  $("eye-open").hidden = state.hidden;
+  $("eye-shut").hidden = !state.hidden;
   const other = [];
   if (b.incoming) other.push(`${masked(b.incoming)} on its way in`);
   if (b.outgoing) other.push(`${masked(b.outgoing)} on its way out`);
@@ -257,10 +271,21 @@ function renderSend() {
   $("link-label").textContent = fromLink?.label ?? "";
   $("link-message").hidden = !fromLink?.message;
   $("link-message").textContent = fromLink?.message ?? "";
-  $("to-spend").textContent = `${xsl(state.balance.spendable)} to spend`;
+  $("to-spend").textContent = `${masked(state.balance.spendable)} to spend`;
+  $("amount-label").textContent = `Amount in ${unit().label}`;
+  $("amount").inputMode = state.unit === "grains" ? "numeric" : "decimal";
   $("amount").disabled = sendingAll;
   if (sendingAll) $("amount").value = "Everything";
   $("all").textContent = sendingAll ? "Type an amount" : "Send all";
+  $("switch-unit").textContent = `Show as ${UNITS[unit().other].label}`;
+  $("switch-unit").disabled = sendingAll;
+  // Nodes won't pass on a smaller payment, so it's caught here rather than after the password.
+  // Sending everything can still fall short once the fee is taken, which only preparing it shows.
+  const typedGrains = sendingAll ? null : parse(state.unit, $("amount").value, locale);
+  const tooSmall = sendingAll ? BigInt(state.balance.spendable) < SMALLEST_PAYMENT : typedGrains !== null && typedGrains < SMALLEST_PAYMENT;
+  $("too-small").hidden = !tooSmall;
+  $("too-small").textContent = `The smallest payment is ${xsl(SMALLEST_PAYMENT)}.`;
+  $("prepare").disabled = tooSmall;
 }
 
 // What the signed payment really does, not what was typed.
@@ -272,7 +297,7 @@ function renderReview() {
   $("review-fee").textContent = xsl(p.fee);
   $("review-total").textContent = xsl(total);
   const left = state.balance.spendable - total;
-  $("review-left-label").hidden = $("review-left").hidden = left < 0;
+  $("review-left-label").hidden = $("review-left").hidden = left < 0 || state.hidden;
   $("review-left").textContent = xsl(left);
 }
 
@@ -322,7 +347,8 @@ function renderSettings() {
   $("notify-summary").textContent = state.notify
     ? "On. Looks every 30 minutes while the popup is closed"
     : "Off";
-  $("hide-summary").textContent = state.hidden ? "Hidden on the home screen" : "Shown. Click the balance to hide them";
+  $("hide-summary").textContent = state.hidden ? "Hidden. The eye beside Settings shows them" : "Shown. The eye beside Settings hides them";
+  $("unit-summary").textContent = `In ${unit().label}. Click the balance to switch`;
   $("rescan-confirm").hidden = sure !== "rescan";
   $("remove-confirm").hidden = sure !== "remove";
   $("to-rescan").hidden = sure === "rescan";
@@ -470,7 +496,7 @@ button("copy-txid", async () => {
 // are the link's own words, shown as such: anyone can make a link that says "Corner Café".
 $("to").addEventListener("input", async () => {
   const text = $("to").value;
-  if (!/^\s*(scruple|payto):/i.test(text)) {
+  if (!isLink(text)) {
     typed = text;
     if (fromLink) {
       fromLink = null;
@@ -481,7 +507,7 @@ $("to").addEventListener("input", async () => {
   try {
     const filled = await ask("readLink", { text });
     $("to").value = typed = filled.address;
-    $("amount").value = filled.amount;
+    $("amount").value = filled.grains === null ? "" : forInput(state.unit, BigInt(filled.grains), locale);
     sendingAll = false;
     fromLink = filled.label || filled.message ? filled : null;
     say();
@@ -496,11 +522,28 @@ $("all").addEventListener("click", () => {
   $("amount").value = "";
   render();
 });
+$("amount").addEventListener("input", () => render());
 button("prepare", async () => {
   const fee = document.querySelector('input[name="fee"]:checked').value;
-  await ask("prepare", { address: $("to").value.replace(/\s/g, ""), amount: $("amount").value, all: sendingAll, fee });
+  const grains = sendingAll ? null : parse(state.unit, $("amount").value, locale);
+  if (!sendingAll && grains === null) {
+    say(`Enter an amount in ${unit().label}, such as ${state.unit === "grains" ? format("grains", 150_000_000n, locale) : "1.5"}.`);
+    return;
+  }
+  await ask("prepare", { address: $("to").value.replace(/\s/g, ""), grains: grains?.toString(), all: sendingAll, fee });
   go("review");
 });
+
+// Show and type amounts in the other unit, converting any amount already typed. One that isn't an
+// amount is cleared, since "1.5" refused as grains would otherwise turn into 1.5 XSL.
+async function switchUnit() {
+  const next = unit().other;
+  const typedGrains = sendingAll ? null : parse(state.unit, $("amount").value, locale);
+  await ask("unit", { unit: next });
+  if (!sendingAll) $("amount").value = typedGrains === null ? "" : forInput(next, typedGrains, locale);
+  render();
+}
+button("switch-unit", switchUnit);
 button("cancel", async () => {
   await ask("cancel");
   go("home");
@@ -549,7 +592,8 @@ button("send-again", async () => {
 // Home.
 button("sync", () => ask("sync"));
 button("lock", () => ask("lock"));
-button("balance", () => ask("hide", { on: !state.hidden }));
+button("balance", switchUnit);
+button("hide-amounts", () => ask("hide", { on: !state.hidden }));
 
 // Settings.
 function confirming(which) {
@@ -570,6 +614,7 @@ button("remove", async () => {
 });
 button("notify", () => ask("notify", { on: !state.notify }));
 button("hide", () => ask("hide", { on: !state.hidden }));
+button("unit", switchUnit);
 
 // The phrase, shown again.
 function hidePhrase() {
