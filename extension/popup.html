@@ -176,7 +176,7 @@
   <ul class="settings">
     <li><button id="to-servers" class="setting"><span>Servers</span><small id="servers-summary"></small></button></li>
     <li><button id="to-phrase" class="setting"><span>Recovery phrase</span><small>Show the 24 words again</small></button></li>
-    <li><button id="notify" class="setting"><span>Payment notifications</span><small id="notify-summary"></small></button></li>
+    <li><button id="to-checks" class="setting"><span>Payment notifications</span><small id="checks-summary"></small></button></li>
     <li><button id="hide" class="setting"><span>Amounts</span><small id="hide-summary"></small></button></li>
     <li>
       <button id="to-rescan" class="setting"><span>Check all blocks again</span><small>If a payment seems to be missing</small></button>
@@ -207,6 +207,11 @@
     <button id="show-phrase">Show the words</button>
   </div>
   <p id="phrase-words" class="phrase" hidden></p>
+</section>
+
+<section id="checks-screen" hidden>
+  <div id="checks" role="radiogroup" aria-labelledby="title"></div>
+  <p class="note">Garner looks for payments this often while it's closed, and says when one arrives. When it's off, it looks only while it's open.</p>
 </section>
 
 <section id="servers-screen" hidden>

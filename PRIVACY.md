@@ -8,7 +8,7 @@ Garner keeps everything about your wallet in your browser's extension storage, o
 
 - **Your recovery phrase,** encrypted with your password. Garner never sends it anywhere. If you lose both the words and the password, nobody can get them back, the developer included.
 - **Your wallet:** its addresses, balance and payments, but not the phrase itself.
-- **Your settings:** the network, your servers, and whether notifications are on and amounts hidden.
+- **Your settings:** the network, your servers, how often Garner looks for payments, and whether amounts are hidden.
 
 Removing the wallet in Settings deletes all of it. So does removing the extension.
 
@@ -37,4 +37,4 @@ Payment notifications are made by Garner in your browser. They go through no oth
 
 Any change to this policy will be in Garner's [repository](https://github.com/Letdown2491/garner-extension), with the date below. Questions are welcome as [issues](https://github.com/Letdown2491/garner-extension/issues).
 
-Last changed 15 December 2026.
+Last changed 23 December 2026.

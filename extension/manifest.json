@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Garner",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A private Scruple wallet that never tells servers which addresses are yours, built on Electuary.",
   "background": {
     "service_worker": "background.js",

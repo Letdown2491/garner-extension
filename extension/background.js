@@ -3,10 +3,12 @@
 // that matters is saved as it changes, and the wallet comes back locked. While a popup is open, it
 // follows a server's live stream, so payments show within seconds.
 import init, {
-  Wallet, HttpServer, newPhrase, newWalletBirthday, encryptPhrase, decryptPhrase, feeRates, checkAddress,
+  Wallet, HttpServer, newPhrase, newWalletBirthday, encryptPhrase, decryptPhrase, feeRates, checkAddress, smallestPayment,
 } from "./pkg/electuary.js";
 import { parseLink } from "./link.js";
-import { MOST_GRAINS, SMALLEST_PAYMENT, UNITS, smallestPayment, withUnit } from "./amounts.js";
+import { MOST_GRAINS, UNITS, tooSmall, withUnit } from "./amounts.js";
+import { withChange } from "./balance.js";
+import { CHECKS, DEFAULT_CHECKS, nextCheck, savedChecks } from "./schedule.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
 const DEFAULTS = {
@@ -14,7 +16,7 @@ const DEFAULTS = {
   servers: ["https://node1.electuary.xyz", "https://electuary.ruxit.tech"],
   hidden: false, // Keep amounts off the home screen and out of notifications.
   unit: "xsl", // Or "grains", for every amount shown and typed.
-  notify: true,
+  every: DEFAULT_CHECKS, // Minutes between looks for payments while closed. 0 is never.
 };
 // The largest message an honest server sends on its stream is far smaller.
 const MAX_MESSAGE = 1 << 20;
@@ -36,6 +38,7 @@ let unsure = [];
 // Whether a sync has ever finished. Until one has, everything a sync finds is old news, so it
 // doesn't notify.
 let synced = false;
+let looked = 0; // When a sync last finished, in milliseconds since 1970.
 let sending = 0; // Payments going out, during which the stream mustn't change the wallet.
 let popups = 0; // Open popups. The stream is followed while there's one.
 let checks = {}; // Server URL to what checking it found.
@@ -55,11 +58,13 @@ const words = (bytes) => new TextDecoder().decode(bytes);
 function load() {
   loading ??= (async () => {
     await ready;
-    const stored = await api.storage.local.get(["saved", "settings", "unsure", "synced"]);
-    settings = { ...DEFAULTS, ...stored.settings };
+    const stored = await api.storage.local.get(["saved", "settings", "unsure", "synced", "looked"]);
+    const { notify, ...kept } = stored.settings ?? {};
+    settings = { ...DEFAULTS, ...kept, every: savedChecks(stored.settings) };
     if (!Object.hasOwn(UNITS, settings.unit)) settings.unit = DEFAULTS.unit;
     unsure = stored.unsure ?? [];
     synced = stored.synced ?? false;
+    looked = stored.looked ?? 0;
     if (stored.saved) wallet = Wallet.openLocked(fromBase64(stored.saved));
   })();
   return loading;
@@ -96,7 +101,7 @@ function sync() {
   const controller = new AbortController();
   const done = (async () => {
     const known = new Set(wallet.history().map((e) => e.txid));
-    const news = synced && settings.notify;
+    const news = synced && settings.every > 0;
     // Save as it goes, since the browser may stop this script at any moment, and call an
     // extension API now and then, which tells Chrome the worker is still busy.
     const keepGoing = setInterval(() => {
@@ -113,7 +118,7 @@ function sync() {
       });
       problem = null;
       warnings = report.warnings;
-      if (!synced) await api.storage.local.set({ synced: (synced = true) });
+      await api.storage.local.set({ synced: (synced = true), looked: (looked = Date.now()) });
       // Payments that came in while no popup was open to show them.
       if (news && !popups) {
         const received = wallet.history().filter((e) => !known.has(e.txid) && e.net > 0);
@@ -159,7 +164,7 @@ async function stopSync() {
 function state() {
   const version = api.runtime.getManifest().version;
   if (!wallet) return { hasWallet: false, network: settings.network, version };
-  const history = wallet.history().slice(-50).reverse();
+  const all = wallet.history();
   const pending = wallet.pending();
   return {
     hasWallet: true,
@@ -168,12 +173,13 @@ function state() {
     servers: settings.servers,
     hidden: settings.hidden,
     unit: settings.unit,
-    notify: settings.notify,
+    every: settings.every,
+    smallest: smallestPayment(),
     checks,
     locked: wallet.isLocked(),
-    balance: wallet.balance(),
+    balance: withChange(wallet.balance(), all),
     address: wallet.receiveAddress(),
-    history,
+    history: all.slice(-50).reverse(),
     tip: wallet.tipHeight() ?? null,
     syncing: !!syncing,
     progress,
@@ -211,7 +217,9 @@ async function setUp({ restore, phrase: typed, password, network, serverList, bi
     warnings = [];
     checks = {};
     synced = false;
-    await api.storage.local.set({ sealed, settings, synced });
+    looked = 0;
+    await api.storage.local.set({ sealed, settings, synced, looked });
+    await schedule();
     await save();
     sync();
     if (popups) follow();
@@ -263,14 +271,15 @@ async function rate(fee) {
 // pass on a payment below the smallest, so it's refused here, before anything is signed.
 async function prepare({ address, grains, all, fee }) {
   checkAddress(address, settings.network);
-  const smallest = smallestPayment(settings.unit, navigator.language);
+  const smallest = BigInt(smallestPayment());
+  const refusal = tooSmall(settings.unit, smallest, navigator.language);
   let howMuch = { kind: "all" };
   if (all) {
-    if (BigInt(wallet.balance().spendable) < SMALLEST_PAYMENT) throw new Error(smallest);
+    if (BigInt(wallet.balance().spendable) < smallest) throw new Error(refusal);
   } else {
     const exact = /^\d+$/.test(grains ?? "") ? BigInt(grains) : 0n;
     if (!exact) throw new Error("Enter an amount.");
-    if (exact < SMALLEST_PAYMENT) throw new Error(smallest);
+    if (exact < smallest) throw new Error(refusal);
     if (exact > MOST_GRAINS) throw new Error("That's more than any wallet can pay.");
     howMuch = { kind: "exact", grains: Number(exact) };
   }
@@ -378,8 +387,10 @@ async function remove() {
   checks = {};
   unsure = [];
   synced = false;
+  looked = 0;
   settings = DEFAULTS;
   await api.storage.local.clear();
+  await schedule();
 }
 
 // The recovery phrase, shown again. It always takes the password, even when the wallet is
@@ -411,6 +422,13 @@ async function choose(changes) {
   settings = { ...settings, ...changes };
   await api.storage.local.set({ settings });
   changed();
+}
+
+// How often to look for payments while no popup is open.
+async function checkEvery({ every }) {
+  if (!CHECKS.some(([minutes]) => minutes === every)) throw new Error("Choose how often to look.");
+  await choose({ every });
+  await schedule();
 }
 
 // Servers.
@@ -562,7 +580,7 @@ const actions = {
   phrase,
   rescan,
   hide: ({ on }) => choose({ hidden: !!on }),
-  notify: ({ on }) => choose({ notify: !!on }),
+  checkEvery,
   unit: ({ unit }) => choose({ unit: Object.hasOwn(UNITS, unit) ? unit : DEFAULTS.unit }),
   check,
   checkAll,
@@ -603,8 +621,19 @@ api.notifications.onClicked.addListener((id) => {
   } catch {}
 });
 
-// Sync every half hour in the background, and when the popup opens.
-api.alarms.get("sync").then((alarm) => alarm || api.alarms.create("sync", { periodInMinutes: 30 }));
+// Look for payments in the background as often as the owner chose. An alarm that's already right is
+// left alone, so that waking up doesn't put it off.
+async function schedule() {
+  const { every } = settings;
+  if (!wallet || !every) return api.alarms.clear("sync");
+  const alarm = await api.alarms.get("sync");
+  if (alarm?.periodInMinutes === every) return;
+  await api.alarms.create("sync", { when: nextCheck(every, looked, Date.now()), periodInMinutes: every });
+}
+load().then(schedule);
 api.alarms.onAlarm.addListener((alarm) => {
-  if (alarm.name === "sync") load().then(sync);
+  if (alarm.name === "sync") load().then(() => settings.every && sync());
 });
+// Browsers can drop alarms when they close. Listening for the start is what runs this script then,
+// and running it sets the alarm again.
+api.runtime.onStartup.addListener(() => {});

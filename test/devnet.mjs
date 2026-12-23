@@ -109,10 +109,15 @@ try {
   await a.page.click("#send-it");
   await a.page.waitForSelector(shown("notice"));
   assert.equal(await a.page.textContent("#notice"), "Sent.");
-  done("it sends");
+  // The balance drops by the payment and its fee, not by every coin that was spent.
+  const steady = await a.page.textContent("#spendable-figure");
+  assert.match(steady, /^2\.99\d+$/);
+  assert.match(await a.page.textContent("#other"), /of it is change, back once your payment is in a block/);
+  await shot(a.page, "2b-home-change");
+  done(`it sends, and the balance reads ${steady} XSL while it waits`);
 
   // B's popup is open, so it follows the live stream and sees the payment without syncing.
-  await b.page.waitForFunction(() => /1 XSL on its way in/.test(document.getElementById("other").textContent), null, { timeout: 60_000 });
+  await b.page.waitForFunction(() => /\+1 XSL on its way to you/.test(document.getElementById("other").textContent), null, { timeout: 60_000 });
   done("B sees the payment coming, live");
 
   // Speed it up.
@@ -176,13 +181,15 @@ try {
   assert.equal((await b.page.textContent("#history")).match(/\+0\.5 XSL/g).length, 1);
   done("a payment cut off while sending is marked, sent again, and arrives once");
 
-  // With the popup closed, the half-hourly sync finds a payment and says so. The test starts the
+  // With the popup closed, the background sync finds a payment and says so. The test starts the
   // alarm early.
   await b.page.close();
   await mine(b.address, 1);
-  await b.worker.evaluate(() => chrome.alarms.create("sync", { when: Date.now() }));
+  // A look can come just before the server has the block, so there are a few, as there would be on
+  // the real schedule.
   let shown_ = {};
-  for (let i = 0; i < 60 && !shown_.payment; i++) {
+  for (let i = 0; i < 30 && !shown_.payment; i++) {
+    if (i % 5 === 0) await b.worker.evaluate(() => chrome.alarms.create("sync", { when: Date.now() }));
     await new Promise((r) => setTimeout(r, 1_000));
     shown_ = await b.worker.evaluate(() => chrome.notifications.getAll());
   }

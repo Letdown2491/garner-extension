@@ -23,12 +23,12 @@ jobs:
       # Electuary's library comes from its npm release, as in the builds sent to the stores.
       - run: npm ci
 
-      # The browser tests need the public servers, so CI runs only the tests of links and amounts.
-      - name: Test payment links and amounts
-        run: node --test test/links.mjs test/amounts.mjs
-
       - name: Build the extension
         run: ./build.sh
+
+      # The browser tests need the public servers, so CI runs only the tests that don't.
+      - name: Test links, amounts, the balance and the schedule
+        run: node --test test/links.mjs test/amounts.mjs test/checks.mjs
 
       - uses: actions/upload-artifact@v7
         with:

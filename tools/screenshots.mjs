@@ -31,6 +31,7 @@ const history = [
   { txid: txid(), net: xsl(8.4), fee: null, height: 3240, time: day(12, 20, 5), coinbase: false, paid: [] },
   { txid: txid(), net: xsl(1), fee: null, height: 3170, time: day(10, 7, 31), coinbase: true, paid: [] },
 ];
+const held = history.reduce((sum, e) => sum + e.net, 0);
 const servers = ["https://node1.electuary.xyz", "https://electuary.ruxit.tech"];
 const state = {
   hasWallet: true,
@@ -39,10 +40,11 @@ const state = {
   servers,
   hidden: false,
   unit: "xsl",
-  notify: true,
+  every: 30,
+  smallest: 5_000,
   checks: Object.fromEntries(servers.map((url) => [url, { tipHeight: tip, agrees: true }])),
   locked: true,
-  balance: { spendable: history.reduce((sum, e) => sum + e.net, 0), incoming: 0, outgoing: 0, immature: 0 },
+  balance: { spendable: held, held, change: 0, incoming: 0, outgoing: 0, immature: 0 },
   address: address(),
   history,
   tip,

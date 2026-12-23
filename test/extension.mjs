@@ -1,7 +1,7 @@
 // Drives Garner in headless Chromium against the public mainnet servers: making a wallet, syncing,
 // the address and its QR code, hiding amounts, XSL and grains, locking and unlocking, a payment it can't afford,
 // payment links pasted into Send, relocking when the popup closes, coming back after Chrome stops the background script, the
-// phrase shown again, checking and changing servers, checking all blocks again, and removing the
+// phrase shown again, how often it looks for payments, checking and changing servers, checking all blocks again, and removing the
 // wallet. It needs the network. Run ./build.sh first, then: npm test
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -171,6 +171,36 @@ try {
   await page.click("#back");
   assert.equal(await page.textContent("#phrase-words"), "");
   done("the phrase is shown again only with the password, and goes when the screen does");
+
+  const alarm = () => page.evaluate(() => chrome.alarms.get("sync"));
+  assert.equal((await alarm()).periodInMinutes, 30);
+  await page.click("#to-checks");
+  assert.equal(await page.locator('input[name="every"]:checked').getAttribute("value"), "30");
+  await page.check('input[name="every"][value="1440"]');
+  await page.waitForFunction(async () => (await chrome.alarms.get("sync"))?.periodInMinutes === 1440);
+  const hours = ((await alarm()).scheduledTime - Date.now()) / 3_600_000;
+  assert.ok(hours > 23 && hours <= 24, `a day after the last sync, not ${hours} hours`);
+  await page.check('input[name="every"][value="0"]');
+  await page.waitForFunction(async () => !(await chrome.alarms.get("sync")));
+  await page.click("#back");
+  assert.equal(await page.textContent("#checks-summary"), "Off. Looks only while open");
+  done("it looks for payments as often as it's told, or not at all");
+
+  // Settings as 0.2.0 saved them, with notifications on.
+  await page.evaluate(async () => {
+    const { settings } = await chrome.storage.local.get("settings");
+    const { every, ...old } = settings;
+    await chrome.storage.local.set({ settings: { ...old, notify: true } });
+  });
+  await page.close();
+  await session.send("ServiceWorker.stopAllWorkers");
+  page = await openPopup();
+  await page.waitForSelector(shown("home"), { timeout: 30_000 });
+  await synced(page);
+  await page.waitForFunction(async () => (await chrome.alarms.get("sync"))?.periodInMinutes === 30);
+  await page.click("#to-settings");
+  assert.equal(await page.textContent("#checks-summary"), "Every 30 minutes");
+  done("settings from 0.2.0 carry on looking every 30 minutes");
 
   await page.click("#to-servers");
   await page.waitForFunction(() => [...document.querySelectorAll("#server-list small")].filter((s) => /^Agrees at block/.test(s.textContent)).length === 2, null, { timeout: 60_000 });

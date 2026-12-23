@@ -2,7 +2,7 @@
 // DenominationTest.kt, with the extension's own ceiling. Run with: node --test test/amounts.mjs
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MOST_GRAINS, SMALLEST_PAYMENT, UNITS, format, forInput, parse, read, smallestPayment, withUnit } from "../extension/amounts.js";
+import { MOST_GRAINS, UNITS, format, forInput, parse, read, tooSmall, withUnit } from "../extension/amounts.js";
 
 const en = "en-US";
 
@@ -62,8 +62,8 @@ test("pays at most what Electuary's JavaScript library holds exactly", () => {
 test("names amounts with their unit", () => {
   assert.equal(withUnit("xsl", 150_000_000n, en), "1.5 XSL");
   assert.equal(withUnit("grains", 150_000_000n, "de-DE"), "150.000.000 grains");
-  assert.equal(smallestPayment("grains", en), "The smallest payment is 5,000 grains.");
-  assert.equal(smallestPayment("xsl", en), "The smallest payment is 0.00005 XSL.");
+  assert.equal(tooSmall("grains", 5_000, en), "The smallest payment is 5,000 grains.");
+  assert.equal(tooSmall("xsl", 5_000, en), "The smallest payment is 0.00005 XSL.");
 });
 
 test("reads grains as the language groups them", () => {
@@ -91,11 +91,6 @@ test("reads digits from other scripts", () => {
   assert.equal(parse("xsl", "١.٥", en), 150_000_000n);
   assert.equal(parse("grains", "१५००", en), 1_500n);
   assert.equal(parse("grains", "𝟏𝟓𝟎𝟎", en), 1_500n);
-});
-
-test("knows the smallest payment", () => {
-  assert.equal(format("xsl", SMALLEST_PAYMENT, en), "0.00005");
-  assert.equal(format("grains", SMALLEST_PAYMENT, en), "5,000");
 });
 
 test("switches back and forth", () => {

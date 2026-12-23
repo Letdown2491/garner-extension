@@ -1,6 +1,6 @@
 # Garner for browsers
 
-Garner is a small wallet for [Scruple](https://scruple.money) that never tells servers which addresses are yours. This is Garner as a browser extension, for Chrome and Firefox. It's built on [Electuary](https://github.com/Letdown2491/electuary)'s JavaScript library, and [Garner for Android](https://github.com/Letdown2491/garner-wallet) is its sibling. It makes or restores a wallet, syncs in the background, shows the balance and each payment's details, and sends and receives, with a choice of fee, a higher fee for a payment that's stuck, and a safe way to send again when a connection drops. Payments show up within seconds while it's open, and a notification says when one arrives while it's closed. Pasting a `scruple:` or `payto://scruple/` payment link into Send fills in the payment. Amounts show in XSL or in grains, at the click of the balance, and the eye beside Settings hides them. Its settings manage servers, show the recovery phrase again, hide amounts and check all blocks again. Nobody has independently audited it, so don't keep real savings in it.
+Garner is a small wallet for [Scruple](https://scruple.money) that never tells servers which addresses are yours. This is Garner as a browser extension, for Chrome and Firefox. It's built on [Electuary](https://github.com/Letdown2491/electuary)'s JavaScript library, and [Garner for Android](https://github.com/Letdown2491/garner-wallet) is its sibling. It makes or restores a wallet, syncs in the background, shows the balance and each payment's details, and sends and receives, with a choice of fee, a higher fee for a payment that's stuck, and a safe way to send again when a connection drops. Payments show up within seconds while it's open, and a notification says when one arrives while it's closed. Pasting a `scruple:` or `payto://scruple/` payment link into Send fills in the payment. Amounts show in XSL or in grains, at the click of the balance, and the eye beside Settings hides them. Its settings manage servers, choose how often to look for payments, show the recovery phrase again, hide amounts and check all blocks again. Nobody has independently audited it, so don't keep real savings in it.
 
 <p>
   <img src="docs/screenshots/garner-1-home.png" alt="Garner's home screen, with the balance and recent payments" width="270">
@@ -8,7 +8,7 @@ Garner is a small wallet for [Scruple](https://scruple.money) that never tells s
   <img src="docs/screenshots/garner-3-settings.png" alt="Garner's settings" width="270">
 </p>
 
-It does what Garner for Android does, except scan QR codes: it shows them, but a browser popup is no place for a camera.
+It does what Garner for Android does, with two exceptions. It has no Cash pocket yet, so it doesn't hold ecash. And it shows QR codes but doesn't scan them, since a browser popup is no place for a camera.
 
 ## Try it
 
@@ -47,7 +47,8 @@ Choose Devnet under "Network and servers" when making a wallet, then mine some c
 - **The background script owns the wallet** ([`background.js`](extension/background.js)). The popup ([`popup.js`](extension/popup.js)) only shows what it's told and asks for things to be done, so there's only ever one wallet.
 - **The phrase is stored encrypted** with the password. Browsers have nothing like a phone's secure hardware, so the password is what protects it.
 - **The wallet opens locked.** Chrome stops the background script when it's idle, and the wallet comes back locked, still able to sync and show everything. Paying asks for the password, and closing the popup locks the wallet again.
-- **It syncs** when the popup opens and every 30 minutes, saving as it goes, since the browser can stop it at any time. A payment the half-hourly sync finds brings a notification, which leaves out the amount while amounts are hidden.
+- **It syncs** when the popup opens and as often as you choose while it's closed: from every 15 minutes to once a day, or not at all. It starts at every 30 minutes. It saves as it goes, since the browser can stop it at any time. A payment found while it's closed brings a notification, which leaves out the amount while amounts are hidden.
+- **The balance stays steady while you pay.** Change from your own payment counts straight away, as it can't be lost, though it can't be spent until it's in a block. Payments from other people count once they're in a block ([`balance.js`](extension/balance.js)).
 - **While the popup is open, it follows a server's live stream,** as Garner for Android does while it's on screen, so payments show within seconds. Syncs it prompts wait a few random seconds, so a server can't tell which message made the wallet look.
 - **If the connection drops while sending,** the payment is marked as one that may have gone out, and Send again resends the same signed payment, which can't pay twice. It's marked before sending starts, so a browser that stops the extension part way leaves it marked too.
 - **The phrase is shown again only with the password,** even when the wallet is unlocked, so nobody passing an open popup can read it.

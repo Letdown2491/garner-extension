@@ -3,13 +3,13 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test test/links.mjs test/amounts.mjs && node test/extension.mjs",
+    "test": "node --test test/links.mjs test/amounts.mjs test/checks.mjs && node test/extension.mjs",
     "test:devnet": "PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS=1 node test/devnet.mjs"
   },
   "devDependencies": {
     "playwright": "1.66.0"
   },
   "dependencies": {
-    "electuary": "0.4.0"
+    "electuary": "0.5.1"
   }
 }

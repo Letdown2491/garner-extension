@@ -3,9 +3,6 @@
 // BigInts here, so nothing is rounded. Each function takes the browser's language, which the
 // tests set.
 
-/** Scruple's nodes won't relay a payment smaller than this (DUST_FLOOR in Scruple's params.rs). */
-export const SMALLEST_PAYMENT = 5_000n;
-
 /**
  * The most grains Garner can pay. Electuary's JavaScript library takes grains as a JavaScript
  * number, so this is the largest it holds exactly: about 90 million XSL, far beyond any real
@@ -33,8 +30,8 @@ export function format(unit, grains, locale) {
 /** An amount with its unit, such as "1.5 XSL" or "150,000,000 grains". */
 export const withUnit = (unit, grains, locale) => `${format(unit, grains, locale)} ${UNITS[unit].label}`;
 
-/** Why a payment is too small to send, in the unit being shown. */
-export const smallestPayment = (unit, locale) => `The smallest payment is ${withUnit(unit, SMALLEST_PAYMENT, locale)}.`;
+/** Why a payment below `smallest` grains is too small to send, in the unit being shown. */
+export const tooSmall = (unit, smallest, locale) => `The smallest payment is ${withUnit(unit, smallest, locale)}.`;
 
 /** For an amount field, which takes no separators. */
 export function forInput(unit, grains, locale) {

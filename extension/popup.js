@@ -1,20 +1,22 @@
 // The popup only shows what the background script tells it, and asks it to act. It has screens,
 // as Garner for Android does: home, receive, send, review, a payment's details, a higher fee,
-// settings, the phrase, and servers.
+// settings, the phrase, how often to look for payments, and servers.
 import qrcode from "./vendor/qrcode.mjs";
-import { MOST_GRAINS, SMALLEST_PAYMENT, UNITS, format, forInput, parse, read, smallestPayment, withUnit } from "./amounts.js";
+import { MOST_GRAINS, UNITS, format, forInput, parse, read, tooSmall, withUnit } from "./amounts.js";
 import { isLink } from "./link.js";
+import { CHECKS } from "./schedule.js";
 
 const api = globalThis.browser ?? globalThis.chrome;
 const locale = navigator.language;
 const $ = (id) => document.getElementById(id);
 const SCREENS = [
   "setup", "backup", "home", "receive", "unlock-form", "send", "review", "details", "bump",
-  "settings", "phrase-screen", "servers-screen", "add-server",
+  "settings", "phrase-screen", "checks-screen", "servers-screen", "add-server",
 ];
 // Where Back goes from each screen. Anything else goes home.
 const PARENTS = {
-  review: "send", bump: "details", "phrase-screen": "settings", "servers-screen": "settings", "add-server": "servers-screen",
+  review: "send", bump: "details", "phrase-screen": "settings", "checks-screen": "settings", "servers-screen": "settings",
+  "add-server": "servers-screen",
 };
 
 // While this port is open the background keeps the wallet unlocked. Closing the popup locks it.
@@ -135,7 +137,7 @@ function line(list, name, value, strong = false) {
 const TITLES = {
   receive: "Receive", send: "Send", review: "Check the payment", bump: "Speed it up",
   "unlock-form": "Unlock", backup: "Your recovery phrase", settings: "Settings",
-  "phrase-screen": "Your recovery phrase", "servers-screen": "Servers", "add-server": "Add a server",
+  "phrase-screen": "Your recovery phrase", "checks-screen": "Payment notifications", "servers-screen": "Servers", "add-server": "Add a server",
 };
 
 function render() {
@@ -163,14 +165,15 @@ function render() {
   if (!state.hasWallet) return;
   ({
     home: renderHome, receive: renderReceive, send: renderSend, review: renderReview, details: () => renderDetails(entry),
-    bump: renderBump, settings: renderSettings, "servers-screen": renderServers, "add-server": renderAddServer,
+    bump: renderBump, settings: renderSettings, "checks-screen": renderChecks,
+    "servers-screen": renderServers, "add-server": renderAddServer,
   })[shown]?.();
 }
 
 function renderHome() {
   const b = state.balance;
   // The figure gets smaller as it gets longer, so it stays on one line.
-  const big = state.hidden ? unit().mask : figure(b.spendable);
+  const big = state.hidden ? unit().mask : figure(b.held);
   $("spendable-figure").textContent = big;
   $("spendable-unit").textContent = ` ${unit().label}`;
   const size = [[16, 19], [12, 25], [9, 30]].find(([longer]) => big.length > longer)?.[1] ?? 38;
@@ -183,10 +186,10 @@ function renderHome() {
   $("eye-open").hidden = state.hidden;
   $("eye-shut").hidden = !state.hidden;
   const other = [];
-  if (b.incoming) other.push(`${masked(b.incoming)} on its way in`);
-  if (b.outgoing) other.push(`${masked(b.outgoing)} on its way out`);
-  if (b.immature) other.push(`${masked(b.immature)} still maturing`);
-  $("other").textContent = other.join(", ");
+  if (b.change) other.push(`${masked(b.change)} of it is change, back once your payment is in a block`);
+  if (b.incoming) other.push(`+${masked(b.incoming)} on its way to you, counted once it's in a block`);
+  if (b.immature) other.push(`+${masked(b.immature)} mined, not ready to spend`);
+  $("other").replaceChildren(...other.map((text) => Object.assign(document.createElement("span"), { textContent: text })));
 
   // Where the wallet is on the left, and how far to trust it on the right, as on Android.
   let status;
@@ -274,7 +277,9 @@ function renderSend() {
   $("link-label").textContent = fromLink?.label ?? "";
   $("link-message").hidden = !fromLink?.message;
   $("link-message").textContent = fromLink?.message ?? "";
-  $("to-spend").textContent = `${masked(state.balance.spendable)} to spend`;
+  // Change can't be spent until it's back, so the balance can say more than this does.
+  const { spendable, change } = state.balance;
+  $("to-spend").textContent = `${masked(spendable)} to spend${change ? `, and ${masked(change)} of change once it's in a block` : ""}`;
   $("amount-label").textContent = `Amount in ${unit().label}`;
   $("amount").inputMode = unit().keys;
   $("amount").disabled = sendingAll;
@@ -285,10 +290,11 @@ function renderSend() {
   // Nodes won't pass on a smaller payment, so it's caught here rather than after the password.
   // Sending everything can still fall short once the fee is taken, which only preparing it shows.
   const typedGrains = sendingAll ? null : parse(state.unit, $("amount").value, locale);
-  const tooSmall = sendingAll ? BigInt(state.balance.spendable) < SMALLEST_PAYMENT : typedGrains !== null && typedGrains < SMALLEST_PAYMENT;
-  $("too-small").hidden = !tooSmall;
-  $("too-small").textContent = smallestPayment(state.unit, locale);
-  $("prepare").disabled = tooSmall;
+  const paying = sendingAll ? state.balance.spendable : typedGrains;
+  const refused = paying !== null && paying < state.smallest;
+  $("too-small").hidden = !refused;
+  $("too-small").textContent = tooSmall(state.unit, state.smallest, locale);
+  $("prepare").disabled = refused;
 }
 
 // What the signed payment really does, not what was typed.
@@ -299,7 +305,7 @@ function renderReview() {
   $("review-to").textContent = p.address;
   $("review-fee").textContent = shown(p.fee);
   $("review-total").textContent = shown(total);
-  const left = state.balance.spendable - total;
+  const left = state.balance.held - total;
   $("review-left-label").hidden = $("review-left").hidden = left < 0 || state.hidden;
   $("review-left").textContent = shown(left);
 }
@@ -347,15 +353,17 @@ function renderBump() {
 function renderSettings() {
   const n = state.servers.length;
   $("servers-summary").textContent = n === 1 ? "1 in use. Two or more is safer" : `${n} in use`;
-  $("notify-summary").textContent = state.notify
-    ? "On. Looks every 30 minutes while the popup is closed"
-    : "Off";
+  $("checks-summary").textContent = state.every ? CHECKS.find(([minutes]) => minutes === state.every)[1] : "Off. Looks only while open";
   $("hide-summary").textContent = state.hidden ? "Hidden. The eye beside Settings shows them" : "Shown. The eye beside Settings hides them";
   $("rescan-confirm").hidden = sure !== "rescan";
   $("remove-confirm").hidden = sure !== "remove";
   $("to-rescan").hidden = sure === "rescan";
   $("to-remove").hidden = sure === "remove";
   $("version").textContent = `Version ${state.version}, ${state.network}. Built on Electuary.`;
+}
+
+function renderChecks() {
+  for (const radio of document.querySelectorAll('input[name="every"]')) radio.checked = Number(radio.value) === state.every;
 }
 
 function renderServers() {
@@ -625,8 +633,18 @@ button("remove", async () => {
   await ask("remove");
   go("home");
 });
-button("notify", () => ask("notify", { on: !state.notify }));
 button("hide", () => ask("hide", { on: !state.hidden }));
+
+// How often to look for payments. Each choice applies straight away.
+$("to-checks").addEventListener("click", () => go("checks-screen"));
+$("checks").replaceChildren(...CHECKS.map(([minutes, name]) => {
+  const label = document.createElement("label");
+  const radio = Object.assign(document.createElement("input"), { type: "radio", name: "every", value: minutes });
+  radio.addEventListener("change", () => ask("checkEvery", { every: minutes }).catch(() => {}));
+  label.className = "choice";
+  label.append(radio, name);
+  return label;
+}));
 
 // The phrase, shown again.
 function hidePhrase() {

@@ -60,6 +60,7 @@ button.danger { min-height: 0; padding: 0; background: none; color: var(--warnin
 .balance { padding: 4px 0 2px; }
 #spendable { display: block; font: 800 38px/1.05 var(--mono); letter-spacing: -0.05em; }
 #other { display: block; margin-top: 6px; font: 13px var(--mono); color: var(--soft); }
+#other > span { display: block; margin-top: 4px; }
 
 .address { display: flex; gap: 8px; align-items: stretch; }
 .address code { flex: 1; padding: 10px 12px; background: var(--raised); border: 1px solid var(--rule); font: 500 12px/1.5 var(--mono); word-break: break-all; }
@@ -143,6 +144,7 @@ button.setting { display: flex; flex-direction: column; align-items: flex-start;
 button.setting:hover { background: var(--raised); }
 button.setting small { margin-top: 3px; color: var(--muted); font-size: 12px; font-weight: 400; }
 button.setting.warn { color: var(--warning); }
+#checks .choice { margin: 0; padding: 14px 0; border-bottom: 1px solid var(--rule); font: 500 14px var(--mono); }
 .confirm { padding: 12px 0 16px; }
 .confirm button { margin-top: 10px; }
 .note.small { font-size: 12px; margin-top: 18px; color: var(--muted); }
